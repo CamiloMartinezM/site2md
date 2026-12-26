@@ -1,6 +1,6 @@
 # Coding standards
 
-These rules cover site2md's Python code in `src/` and `tests/`. `ruff check` and `mypy` enforce some of them. Review checks the rest.
+These rules cover the Python code in `src/`, `tests/`, `benchmarks/` and `executable/`. Ruff, mypy and Pyright enforce some of them. Review checks the rest.
 
 ## House rules
 
@@ -60,13 +60,19 @@ There are two exceptions:
   - a test breaks a type on purpose to check that site2md rejects the value at runtime, for example by assigning to a frozen field.
 - **For our own data, fix the types:** narrow them, use a `TypedDict`, or `cast` with a one-line reason.
 
-### 4. Ship only code that passes ruff, mypy and the tests
+### 4. Ship only code that passes Ruff, mypy, Pyright and the tests
 
-Run CI's commands on the whole repository before pushing, not only on the files you touched. Lint uses Python 3.14, as CI does:
+Keep every Python line within 100 columns, including comments, docstrings, URLs and test fixtures.
+
+Run `ruff format .` and wrap any remaining long lines by hand.
+
+Use the [Python 3.14 development setup](README.md#development-install) from the repository root.
 
 ```
-ruff check
-mypy src tests
+ruff check .
+ruff format --check .
+mypy .
+pyright
 python -m unittest discover -s tests
 ```
 

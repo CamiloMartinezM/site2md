@@ -43,8 +43,7 @@ include = [
     "/src",
     "/tests",
 ]
-# The benchmark tests import /benchmarks, which isn't packaged, and the benchmark's minimal Extractor must never ship.
-# The executable tests likewise use /executable.
+# These tests depend on unpackaged tools. The benchmark Extractor must never ship.
 exclude = [
     "/tests/test_benchmark_*.py",
     "/tests/benchmark_test_support.py",
@@ -61,7 +60,11 @@ cache-keys = [
     { file = "src/**/*.json" },
 ]
 
+[tool.ruff]
+line-length = 100
+
 [tool.ruff.lint]
+extend-select = ["ANN", "B", "D100", "D101", "D103", "D107", "D401", "D417", "E501", "I", "UP"]
 ignore = [
     "D413",
     "UP040",   # Do not use TypeAlias
@@ -83,16 +86,18 @@ ignore = [
     "N803",    # Argument name should be lowercase
     "N806",    # Variable name should be lowercase
     "COM812",  # Trailing comma missing
-    "ANN003",  # Missing type annotation for **kwargs
-    "B006",    # Do not use mutable data structures for argument defaults
-    "ANN401",  # Dynamically typed expressions using typing.Any are disallowed
     "PLR0911", # Too many return statements
     "UP047",   # Generic function should use type parameters
 ]
 
 [tool.mypy]
-# A type: ignore that is no longer needed hides nothing and should go.
-warn_unused_ignores = true
+files = ["."]
+strict = true
+
+[[tool.mypy.overrides]]
+# Crawl4AI has inline annotations but does not publish a py.typed marker.
+module = ["crawl4ai", "crawl4ai.*"]
+follow_untyped_imports = true
 
 [tool.coverage.run]
 source_pkgs = ["site2md"]

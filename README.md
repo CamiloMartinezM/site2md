@@ -79,12 +79,20 @@ cd site2md
 pip install .
 ```
 
-### Development Install 🏗 ️
+### Development install
+
+For an editable install of the package alone, run `python -m pip install -e .`. To check the entire repository, use Python 3.14 in an activated virtual environment and install the [development dependencies](requirements-dev.txt). These include the tools used by the benchmark scripts and executable build.
 
 ```bash
-# Install with editable mode
-pip install -e .
+python -m pip install -e . -r requirements-dev.txt
+ruff check .
+ruff format --check .
+mypy .
+pyright
+python -m unittest discover -s tests
 ```
+
+In VS Code, run **Python: Select Interpreter** and choose that environment. Set **Python › Analysis: Diagnostic Mode** and **Mypy Type Checker: Reporting Scope** to `workspace` to see diagnostics for unopened files. See the [coding standards](CODING_STANDARDS.md) for the full checklist.
 
 ---
 

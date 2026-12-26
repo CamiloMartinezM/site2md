@@ -1,0 +1,13 @@
+# Full repository checks use Python 3.14. These tools stay out of the site2md package.
+ruff
+mypy
+pyright
+
+# Check the executable against the same PyInstaller version used for releases.
+-r executable/requirements.txt
+types-pyinstaller
+
+# Match the versions in benchmarks/tools/*/tool.json.
+crawl4ai==0.9.5
+markitdown==0.1.9
+scrapling[fetchers]==0.5.1
