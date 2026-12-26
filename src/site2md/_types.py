@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, TypeVar
+
+HtmlResult = TypeVar("HtmlResult")
 
 RemoteMode = Literal["page", "follow", "site"]
 

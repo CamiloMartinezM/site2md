@@ -173,14 +173,12 @@ class ResponseAccounting:
             else:
                 message = "Response exceeds the remaining aggregate content budget."
         else:
-            page_size_mib = self.page_max_bytes // BYTES_PER_MIB
+            page_size_mib, remainder = divmod(self.page_max_bytes, BYTES_PER_MIB)
+            limit = f"{self.page_max_bytes}-byte" if remainder else f"{page_size_mib} MiB"
             if declared_size is None:
-                message = f"Response exceeded the {page_size_mib} MiB limit while streaming."
+                message = f"Response exceeded the {limit} limit while streaming."
             else:
-                message = (
-                    f"Response declares {declared_size} bytes, exceeding the "
-                    f"{page_size_mib} MiB limit."
-                )
+                message = f"Response declares {declared_size} bytes, exceeding the {limit} limit."
         return RemoteFetchError(
             message,
             bytes_received=self.bytes_received,
@@ -465,3 +463,31 @@ def url_origin(url: str) -> tuple[str, str, int]:
         raise RemoteFetchError(f"Redirect target is not an HTTP(S) URL: {url}.")
     default_port = 443 if scheme == "https" else 80
     return scheme, parsed.hostname.lower(), parsed.port or default_port
+
+
+def normalize_url(url: str) -> str:
+    """Normalize a web URL for fetching and duplicate detection.
+
+    Args:
+        url: Absolute HTTP or HTTPS URL.
+
+    Returns:
+        str: An absolute URL without credentials, a fragment or the default port.
+
+    Raises:
+        ValueError: If the URL is malformed, contains credentials or uses a non-web scheme.
+    """
+    parsed = urllib.parse.urlsplit(url)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or parsed.hostname is None:
+        raise ValueError("URL is not HTTP(S)")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("authenticated URLs are not supported")
+    port = parsed.port
+    host = parsed.hostname.lower()
+    display_host = f"[{host}]" if ":" in host else host
+    if port is not None and not (
+        (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
+    ):
+        display_host = f"{display_host}:{port}"
+    return urllib.parse.urlunsplit((scheme, display_host, parsed.path or "/", parsed.query, ""))

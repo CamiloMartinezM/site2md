@@ -57,6 +57,7 @@ exclude = [
 cache-keys = [
     { file = "pyproject.toml" },
     { file = "src/**/*.py" },
+    { file = "src/site2md/py.typed" },
     { file = "src/**/*.json" },
 ]
 

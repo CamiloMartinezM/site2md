@@ -9,7 +9,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit
 
 import soupsieve
 from bs4 import BeautifulSoup, Tag
@@ -26,8 +26,10 @@ from site2md.downloader import (
     check_not_intermediate_page,
     fetch_remote,
     fetch_robots_policy,
+    normalize_url,
     url_origin,
 )
+from site2md.html import HtmlPage
 
 DEFAULT_MAX_PAGES = 50
 DEFAULT_MAX_DEPTH = 3
@@ -131,7 +133,7 @@ def _traverse_children(
     limits: _RemoteLimits,
 ) -> _TraversalState:
     """Run one bounded traversal and return its ordered document state."""
-    source_identity = _normalize_url(entry_page.source_url)
+    source_identity = normalize_url(entry_page.source_url)
     state = _TraversalState(
         request=request,
         entry_page=entry_page,
@@ -321,7 +323,7 @@ def _process_fetched_child(
     index_entry["body_bytes"] = child.body_bytes
     index_entry["stored_bytes"] = len(child.content)
     index_entry["status"] = "fetched"
-    final_url = _normalize_url(child.source_url)
+    final_url = normalize_url(child.source_url)
     if url_origin(final_url) != url_origin(state.entry_page.source_url):
         state.skipped += 1
         state.warnings.append(f"Child redirect left the traversal origin: {child.source_url}.")
@@ -528,22 +530,18 @@ def _ordered_anchor_targets(
         "html.parser",
         from_encoding=page.encoding,
     )
-    base_url = page.source_url
-    base_tag = soup.find("base", href=True)
-    if isinstance(base_tag, Tag):
-        base_href = base_tag.get("href")
-        if isinstance(base_href, str):
-            base_url = urljoin(page.source_url, base_href)
+    # Traversal resolves even fragment-only links when the base names a different page.
+    base_url = HtmlPage(page.source_url, soup).base_url
 
     targets: list[str] = []
-    seen: set[str] = {_normalize_url(page.source_url)}
+    seen: set[str] = {normalize_url(page.source_url)}
     source_origin = url_origin(page.source_url)
     for anchor in soup.find_all("a", href=True):
         href = anchor.get("href")
         if not isinstance(href, str) or not href:
             continue
         try:
-            target = _normalize_url(urljoin(base_url, href))
+            target = normalize_url(urljoin(base_url, href))
         except ValueError:
             continue
         if url_origin(target) != source_origin or not include(anchor, target):
@@ -553,24 +551,6 @@ def _ordered_anchor_targets(
         seen.add(target)
         targets.append(target)
     return targets
-
-
-def _normalize_url(url: str) -> str:
-    """Return deterministic HTTP(S) fetch identity for one URL."""
-    parsed = urlsplit(url)
-    scheme = parsed.scheme.lower()
-    if scheme not in {"http", "https"} or parsed.hostname is None:
-        raise ValueError("URL is not HTTP(S)")
-    if parsed.username is not None or parsed.password is not None:
-        raise ValueError("authenticated URLs are not supported")
-    port = parsed.port
-    host = parsed.hostname.lower()
-    display_host = f"[{host}]" if ":" in host else host
-    if port is not None and not (
-        (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
-    ):
-        display_host = f"{display_host}:{port}"
-    return urlunsplit((scheme, display_host, parsed.path or "/", parsed.query, ""))
 
 
 def _source_section_bytes(markdown: str) -> bytes:

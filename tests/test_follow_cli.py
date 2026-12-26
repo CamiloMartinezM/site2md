@@ -67,6 +67,7 @@ class FollowModeCliTests(InstalledCliTestCase):
 <a class="alpha" href="item?b=2&a=1#top" rel="nofollow">Alpha</a>
 <a class="beta" href="other">Beta</a>
 <a class="beta" href="item?b=2&a=1#details">Duplicate</a>
+<a class="alpha" href="#overview">Catalog overview</a>
 <div class="beta" href="ignored"><a href="nested">Not directly selected</a></div>
 <a class="alpha" href="https://example.invalid/external">External</a>
 </main></body></html>"""
@@ -84,6 +85,7 @@ class FollowModeCliTests(InstalledCliTestCase):
                 {"Content-Type": "text/html"},
                 b"<html><body><main><p>beta page</p></main></body></html>",
             ),
+            "/catalog/": (200, {"Content-Type": "text/html"}, b"<p>Overview</p>"),
         }
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "follow.md"
@@ -110,6 +112,7 @@ class FollowModeCliTests(InstalledCliTestCase):
                     "/robots.txt",
                     "/catalog/item?b=2&a=1",
                     "/catalog/other",
+                    "/catalog/",
                 ],
             )
             markdown = output.read_text(encoding="utf-8")

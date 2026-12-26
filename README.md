@@ -108,6 +108,7 @@ Remote conversion processes the HTML returned by the server. It doesn't run Java
 - **Markdownify Integration** - High-quality HTML-to-Markdown conversion.
 - **Concatenation** - Merges local HTML files into one document with page separators.
 - **Structured Extraction** - Runs an explicitly selected plug-in parser, called an Extractor, over converted Markdown and emits schema-validated, deterministic JSON with source provenance.
+- **[HTML extraction in Python](#extract-from-html-in-python)** - Read attributes and links directly from the original page, before Markdown conversion.
 - **Progress Tracking** - Beautiful CLI with rich progress bars and status updates.
 - **Zero bloat** - No heavy browser engines required (unlike PDF converters). `--browser` uses a Chrome, Edge or Chromium that you already have, and site2md never installs or downloads one.
 
@@ -356,6 +357,52 @@ Without `--extract-output`, the result goes to standard output. `--extract-outpu
 `build` doesn't check first that the Extractor exists. A mistyped ID costs a fetch or a crawl, but loses nothing, because the converted document is saved first. If the Extractor is missing or fails, the Markdown stays where it was saved and the command exits with status `1`. It reports the error and any diagnostics as `extract` does, then names the Markdown file, so that you can rerun `site2md extract` on it. A local folder without HTML files also exits with status `1` under `--extract`, because there is no document to extract from. Without `--extract`, `build` behaves as before and doesn't load the extraction code.
 
 Extraction is synchronous and whole-document based. It adds no Markdown size limit; memory use grows with the input document and extraction result.
+
+### Extract from HTML in Python
+
+Use the installed Python package when a page stores information in HTML attributes, such as a product ID. Pass a function to `extract_html` to read the original [Beautiful Soup](https://www.crummy.com/software/BeautifulSoup/bs4/doc/) tree and return your own Python values.
+
+```python
+from site2md.html import HtmlPage, extract_html
+
+
+def products(page: HtmlPage) -> list[tuple[str, str | None]]:
+    """Keep each product ID paired with its own destination."""
+    return [(str(link["data-id"]), url) for link, url in page.links("a[data-id]")]
+
+
+items = extract_html("https://example.com/catalog", products, max_bytes=5 * 1024**2)
+```
+
+`page.links()` yields each matching element and its resolved URL in document order. It keeps duplicates and pairs a missing or unusable `href` with `None`. Both `links()` and `first_url()` default to the CSS selector `a[href]`. For example, `page.first_url("a[rel=next]")` finds the first usable pagination link.
+
+Use `within` to search just one section of the page. This keeps a product's name paired with its own manual, even when some products have no manual.
+
+```python
+import re
+
+from site2md.html import HtmlPage
+
+PDF = re.compile(r"https://example\.com/manuals/[^?#]+\.pdf")
+
+
+def manuals(page: HtmlPage) -> list[tuple[str, str | None]]:
+    """Find the first matching PDF in each named product card."""
+    results = []
+    for card in page.soup.select("article.product"):
+        name = page.text("h2", within=card)
+        if name:
+            results.append((name, page.first_url(within=card, matching=PDF)))
+    return results
+```
+
+`text()` collapses whitespace in the first matching element, returning `""` for a blank element and `None` for a missing one. `first_url()` returns `None` if no usable link matches. The optional compiled regular expression must match the entire resolved URL.
+
+`page.url` holds the source URL. `page.resolve_url` uses the first HTML base, drops fragments and returns `None` for missing or unusable links. These helpers never follow links. Check the destination before requesting it, since a page can link to another host.
+
+`extract_html` makes one direct HTTP(S) request in memory. It requires a nonempty HTTP 200 HTML or XHTML response and rejects redirects. The default `timeout=(30, 30)` gives the connect and read limits in seconds. The 25 MiB default applies to both transferred and expanded HTML. An invalid URL or limit raises `ValueError`, a failed fetch raises `site2md.html.RemoteFetchError`, and exceptions from your function propagate unchanged.
+
+This [Python interface](docs/adr/0007-extract-from-html-before-conversion.md) runs independently of the Markdown plug-ins. It writes no files and needs no provider manifest.
 
 ### Private Extractors
 
