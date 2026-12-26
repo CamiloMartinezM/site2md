@@ -44,9 +44,7 @@ class RenderResultsTests(unittest.TestCase):
         self.assertEqual(rows[:3], ["site2md", "crawl4ai", "pandoc"])
         self.assertEqual(rows[3:5], ["alpha", "zeta"])
 
-    def test_a_tool_left_out_of_the_chart_still_has_its_row_next_to_the_executable_that_the_chart_shows(
-        self,
-    ) -> None:
+    def test_the_table_lists_the_uncharted_package_beside_its_executable(self) -> None:
         tools = [
             make_tool("pandoc"),
             make_tool("site2md-executable", name="site2md executable"),

@@ -116,7 +116,8 @@ def create_extractor():
 class WorkingExtractor:
     def extract(self, document):
         first = document.sections[0].nodes[0]
-        return Extraction(records=(RecordCandidate(value={"instance": 1}, provenance=(first.span,)),))
+        record = RecordCandidate(value={"instance": 1}, provenance=(first.span,))
+        return Extraction(records=(record,))
 def create_extractor():
     return WorkingExtractor()
 """
@@ -293,7 +294,9 @@ class ExtractionContractTests(unittest.TestCase):
         source = """from site2md.extractors.v1 import Extraction, RecordCandidate
 class LocalReferenceExtractor:
     def extract(self, document):
-        return Extraction(records=(RecordCandidate(value={"instance": "not-a-uuid"}, provenance=(document.sections[0].nodes[0].span,)),))
+        first = document.sections[0].nodes[0]
+        record = RecordCandidate(value={"instance": "not-a-uuid"}, provenance=(first.span,))
+        return Extraction(records=(record,))
 def create_extractor():
     return LocalReferenceExtractor()
 """
@@ -319,8 +322,11 @@ def create_extractor():
         source = """from site2md.extractors.v1 import Extraction, RecordCandidate
 class CollectionExtractor:
     def extract(self, document):
-        records = () if INSTANCE is None else (RecordCandidate(value={"instance": INSTANCE}, provenance=(document.sections[0].nodes[0].span,)),)
-        return Extraction(records=records)
+        if INSTANCE is None:
+            return Extraction(records=())
+        first = document.sections[0].nodes[0]
+        record = RecordCandidate(value={"instance": INSTANCE}, provenance=(first.span,))
+        return Extraction(records=(record,))
 def create_extractor():
     return CollectionExtractor()
 """
@@ -636,7 +642,7 @@ class ExtractorsCliTests(unittest.TestCase):
                 module_source="def create_extractor():\n    return object()\n",
                 manifest=manifest,
             )
-            command = Path(sys.executable).with_name("site2md")
+            command = installed_command()
             outputs = []
             for seed in ("1", "3"):
                 environment = os.environ.copy()
@@ -660,7 +666,7 @@ class ExtractorsCliTests(unittest.TestCase):
         self.assertEqual(outputs[0], outputs[1])
 
     def test_listing_usage_errors_exit_two(self) -> None:
-        command = Path(sys.executable).with_name("site2md")
+        command = installed_command()
 
         result = subprocess.run(
             [str(command), "extractors", "unexpected-argument"],
@@ -686,7 +692,7 @@ class ExtractorsCliTests(unittest.TestCase):
                 module_source="raise RuntimeError('must not import')\n",
                 extra_manifest=True,
             )
-            command = Path(sys.executable).with_name("site2md")
+            command = installed_command()
             environment = os.environ.copy()
             existing_path = environment.get("PYTHONPATH")
             environment["PYTHONPATH"] = (
@@ -718,7 +724,7 @@ class ExtractorsCliTests(unittest.TestCase):
         self.assertNotIn("Traceback", first.stderr)
 
 
-def _manifest(extractor_id: str, interface_version: int = 1) -> ProviderManifest:
+def _manifest(extractor_id: str, *, interface_version: int = 1) -> ProviderManifest:
     """Return a minimal static provider manifest for tests."""
     return {
         "manifest_version": 1,
@@ -758,7 +764,8 @@ def _install_shared_id_providers(root: Path, *, with_manifest_only: bool = True)
 class SharedExtractor:
     def extract(self, document):
         first = document.sections[0].nodes[0]
-        return Extraction(records=(RecordCandidate(value={"instance": 1}, provenance=(first.span,)),))
+        record = RecordCandidate(value={"instance": 1}, provenance=(first.span,))
+        return Extraction(records=(record,))
 def create_extractor():
     return SharedExtractor()
 """,

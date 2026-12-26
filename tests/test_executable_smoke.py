@@ -6,6 +6,7 @@ import os
 import sys
 import textwrap
 import unittest
+from collections.abc import Sequence
 from pathlib import Path
 from unittest import mock
 
@@ -25,7 +26,7 @@ class SmokeComparisonTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root, self.providers, self.work = new_smoke_workspace(self)
 
-    def smoke(self, executable: list[str], *, with_browser: bool = False) -> list[str]:
+    def smoke(self, executable: Sequence[str], *, with_browser: bool = False) -> list[str]:
         """Return the problems that the smoke steps report for a stand-in executable."""
         return run_smoke(
             PACKAGE, executable, providers=self.providers, work=self.work, with_browser=with_browser
@@ -42,7 +43,8 @@ class SmokeComparisonTests(unittest.TestCase):
                 import subprocess
                 import sys
 
-                result = subprocess.run([sys.executable, {str(ENTRY_SCRIPT)!r}, *sys.argv[1:]], check=False)
+                command = [sys.executable, {str(ENTRY_SCRIPT)!r}, *sys.argv[1:]]
+                result = subprocess.run(command, check=False)
                 if sys.argv[1] == "extract":
                     sys.stdout.write(" ")
                 raise SystemExit(result.returncode)
@@ -105,7 +107,7 @@ class BrowserSmokeTests(BrowserTestCase):
     def setUp(self) -> None:
         self.root, self.providers, self.work = new_smoke_workspace(self)
 
-    def smoke(self, executable: list[str]) -> list[str]:
+    def smoke(self, executable: Sequence[str]) -> list[str]:
         """Return the problems that all the smoke steps, with the browser step, report for a stand-in."""
         return run_smoke(
             PACKAGE, executable, providers=self.providers, work=self.work, with_browser=True
@@ -122,7 +124,8 @@ class BrowserSmokeTests(BrowserTestCase):
                 import sys
 
                 arguments = [argument for argument in sys.argv[1:] if argument != "--browser"]
-                raise SystemExit(subprocess.run([sys.executable, {str(ENTRY_SCRIPT)!r}, *arguments], check=False).returncode)
+                command = [sys.executable, {str(ENTRY_SCRIPT)!r}, *arguments]
+                raise SystemExit(subprocess.run(command, check=False).returncode)
                 """
             ),
             encoding="utf-8",

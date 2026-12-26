@@ -7,6 +7,9 @@ import urllib.error
 import urllib.request
 
 from benchmarks.server import FixtureServer
+from site2md.downloader import USER_AGENT
+
+MAX_FIXTURE_BYTES = 64 * 1024
 
 
 class FixtureServerTests(unittest.TestCase):
@@ -55,15 +58,18 @@ class FixtureServerTests(unittest.TestCase):
 
 def _get(url: str) -> tuple[int, str, str]:
     """Return the status, content type and body of one response."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            return (
-                response.status,
-                response.headers["Content-Type"],
-                response.read().decode("utf-8"),
-            )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            status, content_type = response.status, response.headers["Content-Type"]
+            body = response.read(MAX_FIXTURE_BYTES + 1)
     except urllib.error.HTTPError as error:
-        return error.code, error.headers["Content-Type"], error.read().decode("utf-8")
+        with error:
+            status, content_type = error.code, error.headers["Content-Type"]
+            body = error.read(MAX_FIXTURE_BYTES + 1)
+    if len(body) > MAX_FIXTURE_BYTES:
+        raise AssertionError(f"Fixture exceeded {MAX_FIXTURE_BYTES} bytes at {url}")
+    return status, content_type, body.decode("utf-8")
 
 
 if __name__ == "__main__":

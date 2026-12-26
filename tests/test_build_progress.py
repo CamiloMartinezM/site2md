@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 from tests.cli_test_support import (
@@ -32,7 +33,7 @@ class BuildProgressTests(InstalledCliTestCase):
         *arguments: object,
         output: Path,
         returncode: int = 0,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> None:
         """Build with and without --no-progress, then compare the two runs.
 

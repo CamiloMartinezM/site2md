@@ -26,30 +26,6 @@ SESSION_TEXT = "a session that must stay"
 COOKIE = "session=abc"
 
 
-def remember(handler: BaseHTTPRequestHandler) -> None:
-    """Answer with a page and a cookie that lasts an hour, as a site does after a sign-in."""
-    headers = {**HTML, "Set-Cookie": f"{COOKIE}; Max-Age=3600; Path=/"}
-    respond(handler, (200, headers, b"<html><body><main><h1>Signed in</h1></main></body></html>"))
-
-
-def members(handler: BaseHTTPRequestHandler) -> None:
-    """Answer visitors with the cookie with a page, and send the others to the sign-in page."""
-    if COOKIE in handler.headers.get("Cookie", ""):
-        body = b"<html><body><main><h1>Members</h1><p>Only for signed-in visitors.</p></main></body></html>"
-        respond(handler, (200, HTML, body))
-    else:
-        respond(handler, (302, {"Location": "/sign-in"}, b""))
-
-
-def sign_in_routes() -> dict[str, Route]:
-    """Return the routes of a site that keeps a page for the visitors who have signed in."""
-    return {
-        "/remember": remember,
-        "/members": members,
-        "/sign-in": (200, HTML, b"<html><body><main><h1>Sign in</h1></main></body></html>"),
-    }
-
-
 class BrowserProfileOptionRulesTests(InstalledCliTestCase):
     """The folders and combinations that --browser-profile doesn't allow fail before any request, and need no browser."""
 
@@ -397,3 +373,30 @@ class BrowserProfileTests(BrowserTestCase):
                 "Only for signed-in visitors.", (root / "out.md").read_text(encoding="utf-8")
             )
             self.assert_session_kept_and_browser_gone(root)
+
+
+def remember(handler: BaseHTTPRequestHandler) -> None:
+    """Answer with a page and a cookie that lasts an hour, as a site does after a sign-in."""
+    headers = {**HTML, "Set-Cookie": f"{COOKIE}; Max-Age=3600; Path=/"}
+    respond(handler, (200, headers, b"<html><body><main><h1>Signed in</h1></main></body></html>"))
+
+
+def members(handler: BaseHTTPRequestHandler) -> None:
+    """Answer visitors with the cookie with a page, and send the others to the sign-in page."""
+    if COOKIE in handler.headers.get("Cookie", ""):
+        body = (
+            b"<html><body><main><h1>Members</h1>"
+            b"<p>Only for signed-in visitors.</p></main></body></html>"
+        )
+        respond(handler, (200, HTML, body))
+    else:
+        respond(handler, (302, {"Location": "/sign-in"}, b""))
+
+
+def sign_in_routes() -> dict[str, Route]:
+    """Return the routes of a site that keeps a page for the visitors who have signed in."""
+    return {
+        "/remember": remember,
+        "/members": members,
+        "/sign-in": (200, HTML, b"<html><body><main><h1>Sign in</h1></main></body></html>"),
+    }

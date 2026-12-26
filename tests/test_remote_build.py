@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from site2md.remote_build import RemoteBuildError, RemoteBuildRequest, build_remote
-from tests.cli_test_support import RecordingServer
+from tests.cli_test_support import RecordingServer, register_workspace_cleanup
 
 
 class RemoteBuildTests(unittest.TestCase):
@@ -44,7 +43,7 @@ class RemoteBuildTests(unittest.TestCase):
             self.assertIsNotNone(summary.retained_workspace)
             workspace = summary.retained_workspace
             assert workspace is not None
-            self.addCleanup(shutil.rmtree, workspace, ignore_errors=True)
+            register_workspace_cleanup(self, workspace)
             self.assertEqual((workspace / "page.html").read_bytes(), routes["/page"][2])
             self.assertTrue((workspace / "converted.md").is_file())
             index = json.loads((workspace / "index.json").read_text(encoding="utf-8"))
@@ -68,7 +67,7 @@ class RemoteBuildTests(unittest.TestCase):
 
             workspace = summary.retained_workspace
             assert workspace is not None
-            self.addCleanup(shutil.rmtree, workspace, ignore_errors=True)
+            register_workspace_cleanup(self, workspace)
             self.assertEqual(
                 sorted(path.name for path in workspace.iterdir()),
                 ["converted.md", "document.md", "index.json", "page.html"],
@@ -88,7 +87,7 @@ class RemoteBuildTests(unittest.TestCase):
 
             workspace = raised.exception.retained_workspace
             assert workspace is not None
-            self.addCleanup(shutil.rmtree, workspace, ignore_errors=True)
+            register_workspace_cleanup(self, workspace)
             self.assertEqual([path.name for path in workspace.iterdir()], ["index.json"])
             index = json.loads((workspace / "index.json").read_text(encoding="utf-8"))
             self.assertEqual(

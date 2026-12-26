@@ -34,7 +34,7 @@ class Site2mdCliTests(InstalledCliTestCase):
 </html>"""
 
     @staticmethod
-    def valid_html(text: str = "ok") -> bytes:
+    def valid_html(*, text: str = "ok") -> bytes:
         """Return a minimal HTML page containing text."""
         return f"<html><body><main><p>{text}</p></main></body></html>".encode()
 
@@ -299,7 +299,7 @@ converter.md = fail_markdown_conversion
             self.assertNotIn("Traceback", result.stderr)
 
     def test_explicit_positive_page_size_limit_overrides_default(self) -> None:
-        routes = {"/small": (200, {"Content-Type": "text/html"}, self.valid_html("small"))}
+        routes = {"/small": (200, {"Content-Type": "text/html"}, self.valid_html(text="small"))}
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "small.md"
 
@@ -393,7 +393,7 @@ converter.md = fail_markdown_conversion
                 handler.send_response(200)
                 handler.send_header("Content-Type", "text/html")
                 handler.end_headers()
-                handler.wfile.write(self.valid_html("late"))
+                handler.wfile.write(self.valid_html(text="late"))
             except (TimeoutError, BrokenPipeError, ConnectionResetError):
                 pass
 
@@ -455,7 +455,7 @@ downloader.REQUEST_TIMEOUT_SECONDS = 0.2
 
     def test_cross_origin_redirect_is_allowed(self) -> None:
         with RecordingServer(
-            {"/final": (200, {"Content-Type": "text/html"}, self.valid_html("final"))}
+            {"/final": (200, {"Content-Type": "text/html"}, self.valid_html(text="final"))}
         ) as final_server:
             routes = {"/start": (302, {"Location": f"{final_server.origin}/final"}, b"")}
             with RecordingServer(routes) as start_server, tempfile.TemporaryDirectory() as temp_dir:

@@ -51,15 +51,16 @@ def _serve(page: bytes) -> Iterator[str]:
                 self.wfile.write(page)
 
         def log_message(self, format: str, *args: object) -> None:
-            pass
+            """Keep HTTP request logs out of the smoke test output."""
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield f"http://127.0.0.1:{server.server_port}/page"
-    finally:
-        server.shutdown()
-        server.server_close()
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/page"
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 def _run(

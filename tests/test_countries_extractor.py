@@ -30,7 +30,7 @@ class CountriesExtractorTests(unittest.TestCase):
     def country_schema(self) -> dict[str, object]:
         """Return the JSON-native built-in country collection schema."""
         info = next(item for item in list_extractors() if item.id == EXTRACTOR_ID)
-        return json.loads(json.dumps(info.record_schema))
+        return dict(info.record_schema)
 
     def test_valid_fixture_normalizes_complete_records_and_warns_on_order(self) -> None:
         result = extract(self.fixture("valid.md"), EXTRACTOR_ID)

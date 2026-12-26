@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 
 from tests.cli_test_support import FAIL_EXTRACTION_HOOK, installed_command
@@ -56,7 +57,7 @@ class ExtractCliTests(unittest.TestCase):
         self,
         *arguments: object,
         input_bytes: bytes | None = None,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run the installed command and capture its byte streams."""
         environment = os.environ.copy()

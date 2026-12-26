@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -52,8 +51,12 @@ class RunCrawlTests(unittest.TestCase):
         self.folder = Path(temporary.name)
         self.page = self.folder / "simple.html"
         self.page.write_text(make_page(), encoding="utf-8")
-        # run_crawl works in a folder named after the tool, inside the cache.
-        self.addCleanup(shutil.rmtree, CACHE_DIRECTORY / "work" / "stub-crawl", ignore_errors=True)
+        # Concurrent test runs need distinct tool IDs because the runner replaces <id>-crawl.
+        work = CACHE_DIRECTORY / "work"
+        work.mkdir(parents=True, exist_ok=True)
+        workspace = tempfile.TemporaryDirectory(dir=work, prefix="stub-", suffix="-crawl")
+        self.addCleanup(workspace.cleanup)
+        self.tool_id = Path(workspace.name).name.removesuffix("-crawl")
 
     def crawl(
         self, code: str, *, output_file: str | None = None
@@ -63,7 +66,7 @@ class RunCrawlTests(unittest.TestCase):
         script.write_text(code, encoding="utf-8")
         step = Step(f'"{sys.executable}" "{script}" {{url}}')
         tool = Tool(
-            id="stub",
+            id=self.tool_id,
             directory=Path(),
             name="Stub",
             version="1",

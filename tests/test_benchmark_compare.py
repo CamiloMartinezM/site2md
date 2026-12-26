@@ -26,7 +26,8 @@ class FirstDifferenceTests(unittest.TestCase):
 
     def test_whitespace_key_order_and_number_notation_are_ignored(self) -> None:
         output = """[
-            {"area_km2": 468.0, "population": 84000, "capital": "Andorra la Vella", "name": "Andorra"},
+            {"area_km2": 468.0, "population": 84000,
+             "capital": "Andorra la Vella", "name": "Andorra"},
             {"name": "Antarctica", "capital": null, "population": 0, "area_km2": 1.4E7}
         ]"""
         self.assertIsNone(first_difference(output, REFERENCE))
@@ -87,7 +88,8 @@ class UnorderedDifferenceTests(unittest.TestCase):
     def test_whitespace_key_order_and_number_notation_are_ignored(self) -> None:
         output = """[
             {"name": "Antarctica", "capital": null, "population": 0, "area_km2": 1.4E7},
-            {"area_km2": 468.0, "population": 84000, "capital": "Andorra la Vella", "name": "Andorra"}
+            {"area_km2": 468.0, "population": 84000,
+             "capital": "Andorra la Vella", "name": "Andorra"}
         ]"""
         self.assertIsNone(unordered_difference(output, REFERENCE))
 

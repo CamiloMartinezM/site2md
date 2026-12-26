@@ -52,7 +52,7 @@ class SummarizeHyperfineTests(unittest.TestCase):
             summarize_hyperfine({"results": [{"command": "x", "mean": 1.0, "times": [1.0]}]})
 
 
-def _measurement(seconds: float, exit_code: int = 0) -> dict[str, JsonValue]:
+def _measurement(seconds: float, *, exit_code: int = 0) -> dict[str, JsonValue]:
     """Return one run as hyperfine 2 exports it."""
     value: dict[str, JsonValue] = {"value": seconds, "unit": "second"}
     return {
@@ -65,7 +65,7 @@ def _measurement(seconds: float, exit_code: int = 0) -> dict[str, JsonValue]:
 
 
 def _export(
-    seconds: Sequence[float] = (0.5, 0.75, 0.625), **overrides: JsonValue
+    *, seconds: Sequence[float] = (0.5, 0.75, 0.625), **overrides: JsonValue
 ) -> dict[str, JsonValue]:
     """Return a hand-written hyperfine 2 export of runs, with private details in it."""
     result: dict[str, JsonValue] = {

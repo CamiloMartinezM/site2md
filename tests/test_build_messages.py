@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 
 from tests.cli_test_support import (
@@ -30,7 +31,7 @@ class BuildMessageTests(InstalledCliTestCase):
         self,
         *arguments: object,
         returncode: int = 0,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> list[str]:
         """Build with and without the progress bar, and return the lines that both runs print."""
         environment = {**WIDE, **(extra_environment or {})}

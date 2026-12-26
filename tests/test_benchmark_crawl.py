@@ -26,7 +26,7 @@ class BuildSiteTests(unittest.TestCase):
     """Check the layout, the countries and the links of the generated site."""
 
     def setUp(self) -> None:
-        self.page = make_page(COUNTRY_COUNT)
+        self.page = make_page(count=COUNTRY_COUNT)
         self.site = build_site(self.page)
 
     def test_the_site_has_twenty_expected_pages_and_five_decoy_pages(self) -> None:

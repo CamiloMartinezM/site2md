@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 
 from benchmarks.paths import TOOLS_DIRECTORY
@@ -67,7 +68,7 @@ class InstallArchiveTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
 
 
-def _zip_of(files: dict[str, bytes]) -> bytes:
+def _zip_of(files: Mapping[str, bytes]) -> bytes:
     """Return a zip archive that holds the given files."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:

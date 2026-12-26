@@ -18,9 +18,6 @@ from typing import TYPE_CHECKING, Literal, TypedDict, overload
 if TYPE_CHECKING:
     from typing_extensions import Self
 
-Response = tuple[int, dict[str, str], bytes]
-Route = Response | Callable[[BaseHTTPRequestHandler], None]
-
 # Follow and site mode wait a second between requests. The hook skips the wait.
 SKIP_PACING_HOOK = """from site2md import downloader
 downloader.time.sleep = lambda _seconds: None
@@ -53,6 +50,9 @@ def record_modules():
 atexit.register(record_modules)
 """
 
+Response = tuple[int, dict[str, str], bytes]
+Route = Response | Callable[[BaseHTTPRequestHandler], None]
+
 
 class RecordSchemaDeclaration(TypedDict):
     """The record-schema part of an Extractor declaration in a provider manifest."""
@@ -78,17 +78,6 @@ class ProviderManifest(TypedDict):
     extractors: list[ExtractorDeclaration]
 
 
-def respond(handler: BaseHTTPRequestHandler, response: Response) -> None:
-    """Send a fixed response, with its Content-Length, from a handler."""
-    status, headers, body = response
-    handler.send_response(status)
-    for name, value in headers.items():
-        handler.send_header(name, value)
-    handler.send_header("Content-Length", str(len(body)))
-    handler.end_headers()
-    handler.wfile.write(body)
-
-
 class _TlsServer(ThreadingHTTPServer):
     """Serve HTTPS with one certificate, and shake hands on the handler's thread, not the accepting one."""
 
@@ -110,8 +99,7 @@ class _TlsServer(ThreadingHTTPServer):
         ), address
 
     def handle_error(self, request: object, client_address: object) -> None:
-        # The browser drops the connections that it opened ahead and the handshakes that it refused.
-        pass
+        """Ignore speculative browser connections closed before the handshake."""
 
 
 class RecordingServer:
@@ -136,7 +124,7 @@ class RecordingServer:
                     respond(self, route)
 
             def log_message(self, format: str, *args: object) -> None:
-                pass
+                """Keep HTTP logs out of the test output."""
 
         self.httpd: ThreadingHTTPServer
         if certificate is None:
@@ -181,8 +169,13 @@ class InstalledCliTestCase(unittest.TestCase):
         text: Literal[True],
         without_wget: bool,
         timeout: float | None,
-        extra_environment: dict[str, str] | None,
-    ) -> subprocess.CompletedProcess[str]: ...
+        extra_environment: Mapping[str, str] | None,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the installed command in text mode.
+
+        Returns:
+            subprocess.CompletedProcess[str]: Exit status and both output streams decoded as UTF-8.
+        """
 
     @overload
     def _run(
@@ -192,8 +185,13 @@ class InstalledCliTestCase(unittest.TestCase):
         text: Literal[False],
         without_wget: bool,
         timeout: float | None,
-        extra_environment: dict[str, str] | None,
-    ) -> subprocess.CompletedProcess[bytes]: ...
+        extra_environment: Mapping[str, str] | None,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Run the installed command in binary mode.
+
+        Returns:
+            subprocess.CompletedProcess[bytes]: Exit status and both output streams as raw bytes.
+        """
 
     def _run(
         self,
@@ -202,11 +200,14 @@ class InstalledCliTestCase(unittest.TestCase):
         text: bool,
         without_wget: bool,
         timeout: float | None,
-        extra_environment: dict[str, str] | None,
+        extra_environment: Mapping[str, str] | None,
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         """Run the installed command and capture its streams as text or as bytes."""
         environment = os.environ.copy()
         environment["PYTHONIOENCODING"] = "utf-8"
+        # Let each test choose its terminal colours independently of the caller.
+        environment.pop("NO_COLOR", None)
+        environment.pop("FORCE_COLOR", None)
         if without_wget:
             environment["PATH"] = str(self.command.parent)
         if extra_environment:
@@ -231,7 +232,7 @@ class InstalledCliTestCase(unittest.TestCase):
         *arguments: object,
         without_wget: bool = False,
         timeout: float | None = None,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Run the installed command and capture its observable result."""
         return self._run(
@@ -247,7 +248,7 @@ class InstalledCliTestCase(unittest.TestCase):
         *arguments: object,
         without_wget: bool = False,
         timeout: float | None = None,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run the installed command and capture its streams as the exact bytes it wrote."""
         return self._run(
@@ -263,11 +264,7 @@ class InstalledCliTestCase(unittest.TestCase):
         marker = "Temporary files kept at "
         self.assertIn(marker, stdout)
         workspace = Path(stdout.split(marker, 1)[1].splitlines()[0].strip())
-        # A misparsed path must fail here, never reach rmtree: Path("") is the current directory.
-        self.assertTrue(workspace.is_absolute(), f"not an absolute path: {str(workspace)!r}")
-        self.assertTrue(workspace.name.startswith("site2md_remote_"), workspace)
-        self.assertTrue(workspace.is_dir(), workspace)
-        self.addCleanup(shutil.rmtree, workspace, ignore_errors=True)
+        register_workspace_cleanup(self, workspace)
         return workspace
 
     @staticmethod
@@ -279,6 +276,26 @@ class InstalledCliTestCase(unittest.TestCase):
         python_path = os.environ.get("PYTHONPATH")
         hook_path = f"{hook_dir}{os.pathsep}{python_path}" if python_path else str(hook_dir)
         return {"PYTHONPATH": hook_path}
+
+
+def respond(handler: BaseHTTPRequestHandler, response: Response) -> None:
+    """Send a fixed response, with its Content-Length, from a handler."""
+    status, headers, body = response
+    handler.send_response(status)
+    for name, value in headers.items():
+        handler.send_header(name, value)
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def register_workspace_cleanup(case: unittest.TestCase, workspace: Path) -> None:
+    """Verify that a reported path names a remote workspace before scheduling deletion."""
+    # A misparsed path must fail here, never reach rmtree: Path("") is the current directory.
+    case.assertTrue(workspace.is_absolute(), f"not an absolute path: {str(workspace)!r}")
+    case.assertTrue(workspace.name.startswith("site2md_remote_"), workspace)
+    case.assertTrue(workspace.is_dir(), workspace)
+    case.addCleanup(shutil.rmtree, workspace, ignore_errors=True)
 
 
 def installed_command() -> Path:

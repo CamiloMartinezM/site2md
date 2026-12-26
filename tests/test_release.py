@@ -5,19 +5,19 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-import sys
 import unittest
 from importlib.metadata import metadata, requires, version
-from pathlib import Path
 
 from packaging.requirements import Requirement
+
+from tests.cli_test_support import installed_command
 
 
 class ReleaseMetadataTests(unittest.TestCase):
     """Exercise package identity and compatibility through installed metadata."""
 
     def test_package_and_cli_report_version_0_7_0(self) -> None:
-        command = Path(sys.executable).with_name("site2md")
+        command = installed_command()
 
         result = subprocess.run(
             [str(command), "--version"],
@@ -58,7 +58,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertEqual([str(requirement) for requirement in jsonschema], ["jsonschema<5,>=4.18"])
 
     def test_build_help_documents_traversal_contract(self) -> None:
-        command = Path(sys.executable).with_name("site2md")
+        command = installed_command()
 
         # Rich draws ASCII borders on non-UTF-8 output, such as cp1252 pipes on Windows.
         result = subprocess.run(

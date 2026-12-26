@@ -40,14 +40,6 @@ class FormulaObserver:
         )
 
 
-def read_document(markdown: str) -> ConvertedDocument:
-    """Return the document that an Extractor reads from this Markdown."""
-    observer = FormulaObserver()
-    with patch("site2md.extractors.countries.create_extractor", return_value=observer):
-        extract(markdown, "site2md.scrapethissite.countries")
-    return observer.documents[0]
-
-
 class PageBuildTestCase(InstalledCliTestCase):
     """Build one page through the installed command, from a local folder or from a remote URL."""
 
@@ -79,3 +71,11 @@ class PageBuildTestCase(InstalledCliTestCase):
 
             self.assertEqual(result.returncode, 0, result.stderr)
             return f"{server.origin}/page", output.read_text(encoding="utf-8")
+
+
+def read_document(markdown: str) -> ConvertedDocument:
+    """Return the document that an Extractor reads from this Markdown."""
+    observer = FormulaObserver()
+    with patch("site2md.extractors.countries.create_extractor", return_value=observer):
+        extract(markdown, "site2md.scrapethissite.countries")
+    return observer.documents[0]

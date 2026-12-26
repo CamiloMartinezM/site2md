@@ -78,59 +78,6 @@ _WINDOWS_PROCESS_QUERY = (
 _STARTED_BROWSERS: set[str] = set()
 
 
-def _processes_naming(folder: Path) -> list[str]:
-    """Return the ids of the processes whose command line names the folder."""
-    if sys.platform == "win32":
-        result = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_PROCESS_QUERY],
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env={**os.environ, "SITE2MD_PROCESS_FOLDER": str(folder)},
-        )
-        return result.stdout.split()
-    found = []
-    for command_file in Path("/proc").glob("[0-9]*/cmdline"):
-        try:
-            command_line = command_file.read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
-        except OSError:  # the process ended while we looked
-            continue
-        if str(folder) in command_line and command_file.parent.name != str(os.getpid()):
-            found.append(command_file.parent.name)
-    return found
-
-
-def _remove_test_root(root: Path) -> None:
-    """Remove a folder that a test made, which is named site2md_test_ and a random string."""
-    assert root.is_absolute()
-    assert root.name.startswith("site2md_test_"), root
-    shutil.rmtree(root, ignore_errors=True)
-
-
-def _start_once(program: str) -> None:
-    """Start the browser once and let it close, so that its slow first start counts against no test's timeout."""
-    if program in _STARTED_BROWSERS:
-        return
-    _STARTED_BROWSERS.add(program)
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
-        subprocess.run(
-            [
-                program,
-                "--headless",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--edge-skip-compat-layer-relaunch",
-                f"--user-data-dir={profile}",
-                "--dump-dom",
-                "about:blank",
-            ],
-            check=False,
-            capture_output=True,
-            timeout=300,
-        )
-
-
 class BrowserTestCase(InstalledCliTestCase):
     """Run the installed command with --browser, or skip where no browser is installed."""
 
@@ -198,3 +145,56 @@ class BrowserTestCase(InstalledCliTestCase):
         # Everything counts, not only the run's own folders: a browser also leaves files of its own.
         left = sorted(path.name for path in (root / TEMP_FOLDER).iterdir())
         self.assertEqual(left, sorted(kept), "files of the run are left")
+
+
+def _processes_naming(folder: Path) -> list[str]:
+    """Return the ids of the processes whose command line names the folder."""
+    if sys.platform == "win32":
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_PROCESS_QUERY],
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={**os.environ, "SITE2MD_PROCESS_FOLDER": str(folder)},
+        )
+        return result.stdout.split()
+    found = []
+    for command_file in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            command_line = command_file.read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        except OSError:  # the process ended while we looked
+            continue
+        if str(folder) in command_line and command_file.parent.name != str(os.getpid()):
+            found.append(command_file.parent.name)
+    return found
+
+
+def _remove_test_root(root: Path) -> None:
+    """Remove a folder that a test made, which is named site2md_test_ and a random string."""
+    assert root.is_absolute()
+    assert root.name.startswith("site2md_test_"), root
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def _start_once(program: str) -> None:
+    """Start the browser once and let it close, so that its slow first start counts against no test's timeout."""
+    if program in _STARTED_BROWSERS:
+        return
+    _STARTED_BROWSERS.add(program)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        subprocess.run(
+            [
+                program,
+                "--headless",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--edge-skip-compat-layer-relaunch",
+                f"--user-data-dir={profile}",
+                "--dump-dom",
+                "about:blank",
+            ],
+            check=False,
+            capture_output=True,
+            timeout=300,
+        )

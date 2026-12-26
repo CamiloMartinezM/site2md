@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -127,35 +128,6 @@ shutil.rmtree = stuck_rmtree
 """
 
 
-def script_page(script: str) -> bytes:
-    """Return a page whose body is empty until the script makes its content."""
-    return (
-        '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
-        f'<body><main id="content"></main><script>{script}</script></body></html>'
-    ).encode()
-
-
-def malformed_content_length(page: bytes) -> Route:
-    """Return a route that answers with a Content-Length that is not a number, so that a reader goes on to the end of the connection."""
-
-    def route(handler: BaseHTTPRequestHandler) -> None:
-        handler.send_response(200)
-        handler.send_header("Content-Type", "text/html")
-        handler.send_header("Content-Length", "abc")
-        handler.end_headers()
-        handler.wfile.write(page)
-        handler.close_connection = True
-
-    return route
-
-
-def unused_port() -> int:
-    """Return a port that nothing listens on."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
-
-
 class BrowserBuildTests(BrowserTestCase):
     """Build pages with --browser against the local server, with pages whose scripts make the content."""
 
@@ -164,7 +136,7 @@ class BrowserBuildTests(BrowserTestCase):
         url: str,
         output: Path,
         *options: object,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Run build --browser for a URL and return the result."""
         return self.run_site2md(
@@ -306,7 +278,7 @@ class BrowserBuildTests(BrowserTestCase):
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("/from-frame", server.requests)
-            for path, user_agent in zip(server.requests, server.user_agents):
+            for path, user_agent in zip(server.requests, server.user_agents, strict=True):
                 assert user_agent is not None
                 self.assertTrue(user_agent.endswith(" site2md/0.7.0"), f"{path}: {user_agent}")
 
@@ -341,8 +313,9 @@ class BrowserBuildTests(BrowserTestCase):
 
     def test_the_page_is_read_after_ten_seconds_of_the_pages_own_time(self) -> None:
         page = script_page(
+            "\n            function add(text) { "
+            'document.getElementById("content").innerHTML += "<p>" + text + "</p>"; }'
             """
-            function add(text) { document.getElementById("content").innerHTML += "<p>" + text + "</p>"; }
             setTimeout(function () { add("at nine seconds"); }, 9000);
             setTimeout(function () { add("at twelve seconds"); }, 12000);
             """
@@ -786,7 +759,7 @@ class BrowserBuildFailureTests(BrowserTestCase):
         url: str,
         temp_root: Path,
         *options: object,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Run build --browser over an existing output file and assert that it failed and left the file alone."""
         output = temp_root / "out.md"
@@ -900,10 +873,8 @@ class BrowserBuildFailureTests(BrowserTestCase):
                         "net::ERR_CONNECTION_REFUSED",
                     )
 
-    def test_a_service_worker_that_still_asks_when_a_failed_build_closes_the_browser_has_the_user_agent(
-        self,
-    ) -> None:
-        # A worker outlives its page, so it is still asking when the build ends and the browser is told to close.
+    def test_service_worker_keeps_user_agent_during_failed_build_cleanup(self) -> None:
+        # The worker can keep making requests after its page closes.
         page = script_page('navigator.serviceWorker.register("/worker.js");')
         worker = (
             b'self.addEventListener("activate", function () {'
@@ -916,7 +887,7 @@ class BrowserBuildFailureTests(BrowserTestCase):
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
 
             def cut_short(handler: BaseHTTPRequestHandler) -> None:
-                # The server promises more bytes than it sends, and ends the connection once the worker is asking.
+                """Truncate the page after the worker starts requesting updates."""
                 handler.send_response(200)
                 handler.send_header("Content-Type", "text/html")
                 handler.send_header("Content-Length", str(len(page) + 1000))
@@ -1390,3 +1361,32 @@ class BrowserCleanupTests(BrowserTestCase):
             self.assertEqual((root / "out.md").read_text(encoding="utf-8"), "previous")
             self.assertNotIn("Traceback", result.stderr)
             self.assert_no_browser_left(root)
+
+
+def script_page(script: str) -> bytes:
+    """Return a page whose body is empty until the script makes its content."""
+    return (
+        '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
+        f'<body><main id="content"></main><script>{script}</script></body></html>'
+    ).encode()
+
+
+def malformed_content_length(page: bytes) -> Route:
+    """Return a route that answers with a Content-Length that is not a number, so that a reader goes on to the end of the connection."""
+
+    def route(handler: BaseHTTPRequestHandler) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/html")
+        handler.send_header("Content-Length", "abc")
+        handler.end_headers()
+        handler.wfile.write(page)
+        handler.close_connection = True
+
+    return route
+
+
+def unused_port() -> int:
+    """Return a port that nothing listens on."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])

@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from tests.cli_test_support import (
@@ -34,7 +35,7 @@ class CommandStartupTests(InstalledCliTestCase):
     """Check that a command loads only its own modules and that help still describes them all."""
 
     def modules_loaded_by(
-        self, root: Path, *arguments: object, environment: dict[str, str] | None = None
+        self, root: Path, *arguments: object, environment: Mapping[str, str] | None = None
     ) -> set[str]:
         """Run the installed command and return the names of the modules it loaded."""
         log = root / "modules.json"
@@ -48,7 +49,7 @@ class CommandStartupTests(InstalledCliTestCase):
         return set(json.loads(log.read_text(encoding="utf-8")))
 
     def modules_loaded_by_local_build(
-        self, *options: object, environment: dict[str, str] | None = None
+        self, *options: object, environment: Mapping[str, str] | None = None
     ) -> set[str]:
         """Build a one-page local folder with the options and return the modules it loaded."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -76,7 +77,7 @@ class CommandStartupTests(InstalledCliTestCase):
         self.assertNotIn("--version", text)
 
     @staticmethod
-    def is_loaded(modules: set[str], name: str) -> bool:
+    def is_loaded(modules: Iterable[str], name: str) -> bool:
         """Return whether a module, or one of its submodules, is loaded."""
         return any(module == name or module.startswith(f"{name}.") for module in modules)
 

@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 import urllib.parse
+from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler
 from itertools import pairwise
 from pathlib import Path
@@ -64,35 +65,11 @@ ORDINARY_REDIRECTS = (
 )
 
 
-def sign_in_routes(*names: str) -> dict[str, Route]:
-    """Serve an index, no robots policy, and articles that are each redirected to a sign-in page that returns to them."""
-    routes: dict[str, Route] = {
-        "/": (200, HTML, INDEX),
-        "/robots.txt": (404, TEXT, b"missing"),
-    }
-    for name in names:
-        routes[f"/articles/{name}"] = (
-            302,
-            {"Location": f"/login?return_to=%2Farticles%2F{name}"},
-            b"",
-        )
-        routes[f"/login?return_to=%2Farticles%2F{name}"] = (200, HTML, SIGN_IN)
-    return routes
-
-
-def refusal(origin: str, name: str) -> str:
-    """Return the reason that build gives for an article that was redirected to its sign-in page."""
-    return (
-        f"Redirected from {origin}/articles/{name} to {origin}/login?return_to=%2Farticles%2F{name}, "
-        "an intermediate page such as a sign-in or a browser check."
-    )
-
-
 class IntermediatePageTests(InstalledCliTestCase):
     """A redirect to a page that stands in front of the requested one is a failure, not the content."""
 
     def run_build(
-        self, *arguments: object, extra_environment: dict[str, str] | None = None
+        self, *arguments: object, extra_environment: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
         """Run build without the progress bar and with lines wide enough to stay whole."""
         result = self.run_site2md(
@@ -105,7 +82,7 @@ class IntermediatePageTests(InstalledCliTestCase):
         return result
 
     def run_build_both_ways(
-        self, *arguments: object, returncode: int, environment: dict[str, str]
+        self, *arguments: object, returncode: int, environment: Mapping[str, str]
     ) -> list[str]:
         """Build with and without the progress bar, and return the lines that both runs print."""
         with_bar = self.run_site2md("build", *arguments, extra_environment=environment)
@@ -469,6 +446,31 @@ class BrowserIntermediatePageTests(BrowserTestCase):
                 result.stdout.splitlines(),
                 [f"Error fetching remote page: {refusal(server.origin, 'one')}"],
             )
+
+
+def sign_in_routes(*names: str) -> dict[str, Route]:
+    """Serve an index, no robots policy, and articles that are each redirected to a sign-in page that returns to them."""
+    routes: dict[str, Route] = {
+        "/": (200, HTML, INDEX),
+        "/robots.txt": (404, TEXT, b"missing"),
+    }
+    for name in names:
+        routes[f"/articles/{name}"] = (
+            302,
+            {"Location": f"/login?return_to=%2Farticles%2F{name}"},
+            b"",
+        )
+        routes[f"/login?return_to=%2Farticles%2F{name}"] = (200, HTML, SIGN_IN)
+    return routes
+
+
+def refusal(origin: str, name: str) -> str:
+    """Return the reason that build gives for an article that was redirected to its sign-in page."""
+    return (
+        f"Redirected from {origin}/articles/{name} "
+        f"to {origin}/login?return_to=%2Farticles%2F{name}, "
+        "an intermediate page such as a sign-in or a browser check."
+    )
 
 
 if __name__ == "__main__":
