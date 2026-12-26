@@ -10,8 +10,6 @@ from benchmarks._types import ChartTheme
 BENCHMARKS_DIRECTORY = Path(__file__).resolve().parent
 REPOSITORY_ROOT = BENCHMARKS_DIRECTORY.parent
 BENCHMARKS_DOCUMENT = REPOSITORY_ROOT / "BENCHMARKS.md"
-README_DOCUMENT = REPOSITORY_ROOT / "README.md"
-# The README shows the chart that matches the reader's theme.
 CHART_FILES: Mapping[ChartTheme, Path] = {
     "light": REPOSITORY_ROOT / "docs" / "benchmark-light.svg",
     "dark": REPOSITORY_ROOT / "docs" / "benchmark-dark.svg",

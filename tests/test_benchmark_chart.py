@@ -1,4 +1,4 @@
-"""Check the SVG charts displayed in the README."""
+"""Check the SVG charts in the benchmark report."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ THEMES: tuple[ChartTheme, ...] = ("light", "dark")
 
 
 class RenderChartTests(unittest.TestCase):
-    """Check the SVG that the README shows, through the XML it contains."""
+    """Check chart labels and layout through the SVG elements."""
 
     def test_each_tool_has_two_bars_labelled_with_its_install_size_and_its_time(self) -> None:
         tools = [make_tool("site2md"), make_tool("scrapling", name="Scrapling")]

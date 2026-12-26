@@ -1,4 +1,4 @@
-"""Build the tools and results that the chart and README tests render."""
+"""Build the tools and results that the chart and report tests render."""
 
 from __future__ import annotations
 

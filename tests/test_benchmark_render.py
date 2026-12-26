@@ -5,17 +5,37 @@ from __future__ import annotations
 import unittest
 import xml.etree.ElementTree as ET
 
+from benchmarks.paths import BENCHMARKS_DOCUMENT, CHART_FILES, REPOSITORY_ROOT
 from benchmarks.render import render_files
+from benchmarks.results import load_results
 
 
 class RenderFilesTests(unittest.TestCase):
     """Check that one command keeps every generated file current."""
 
-    def test_render_writes_the_documents_and_both_charts(self) -> None:
+    def test_render_only_updates_the_report_and_its_charts(self) -> None:
         names = {path.name for path in render_files()}
-        self.assertEqual(
-            names, {"BENCHMARKS.md", "README.md", "benchmark-light.svg", "benchmark-dark.svg"}
-        )
+        self.assertEqual(names, {"BENCHMARKS.md", "benchmark-light.svg", "benchmark-dark.svg"})
+
+    def test_the_readme_intro_and_report_show_both_themes_with_a_light_fallback(self) -> None:
+        readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+        intro = readme.partition("\n## ")[0]
+        report = render_files()[BENCHMARKS_DOCUMENT]
+        fallback = CHART_FILES["light"].relative_to(REPOSITORY_ROOT).as_posix()
+        for name, text in (("README intro", intro), ("benchmark report", report)):
+            with self.subTest(document=name):
+                for theme, path in CHART_FILES.items():
+                    source = path.relative_to(REPOSITORY_ROOT).as_posix()
+                    self.assertIn(
+                        f'media="(prefers-color-scheme: {theme})" srcset="{source}"', text
+                    )
+                self.assertIn(f'src="{fallback}"', text)
+
+    def test_readme_chart_caption_names_the_measured_version(self) -> None:
+        readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
+        caption = readme.partition("</picture>")[2].strip().partition("\n\n")[0]
+        version = load_results()["site2md-executable"]["version"]
+        self.assertIn(f"v{version}", caption)
 
     def test_both_charts_are_well_formed_svg(self) -> None:
         charts = {path: text for path, text in render_files().items() if path.suffix == ".svg"}

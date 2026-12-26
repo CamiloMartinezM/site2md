@@ -2,7 +2,7 @@
 
 How site2md compares with the tools a user might pick instead: Scrapling, crawl4ai, MarkItDown and pandoc. The method follows [uv's benchmarks](https://github.com/astral-sh/uv/blob/main/BENCHMARKS.md). Every tool must produce exactly the same output, and each tool's solution gets whatever code that takes.
 
-The numbers come from the maintainer's Windows 11 machine, and reruns are by hand. There is no CI job.
+These measurements come from manual runs on Windows 11. Check the [versions and dates](#versions-and-raw-results) for each tool before comparing releases.
 
 ## The page task
 
@@ -40,7 +40,13 @@ Start from the index of a generated local site, crawl breadth first within depth
 
 ## The chart
 
-The chart at the top of the [README](README.md) gives each charted tool whose output matches the reference two bars: its install size in blue, and the mean time of the page task in orange. Every tool is charted except site2md's package: the chart's site2md row is the executable, labelled "site2md executable" and set in bold, with the executable's time and install size. MarkItDown, Scrapling and crawl4ai publish no executable, so their rows are their packages, and pandoc's release is already a native binary. The package stays in the table. Each bar is labelled with its value, and the rows run from the smallest install to the largest. The two measures have different units, so each is scaled to its own largest value and the chart has no shared axis or gridlines. Compare a bar with the bars of the same colour, never with the other colour. A tool whose output doesn't match has no bars, and its row in the README's table says so. The chart is two SVGs, `docs/benchmark-light.svg` and `docs/benchmark-dark.svg`, and the README shows the one that matches the reader's theme.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/benchmark-light.svg">
+  <img alt="Install size and mean time to extract 250 countries for each tool" src="docs/benchmark-light.svg">
+</picture>
+
+Blue bars show install size and orange bars show mean runtime for the page task. Each colour has its own scale. The chart shows the site2md executable. The [full results](#times-lines-and-install-size) also include the Python package and flag any tools omitted because their output differed from the reference.
 
 ## Results
 
@@ -107,7 +113,7 @@ You need [uv](https://docs.astral.sh/uv/), a Python 3.12 that uv can find (`uv p
 Run these commands from the repository root with Python 3.10 or later. The harness uses only the standard library.
 
 - `python -m benchmarks run site2md` measures one tool, checks its output against the reference, writes `benchmarks/results/site2md.json` and refreshes the generated part of this file. Any folder name in `benchmarks/tools` works in place of `site2md`. If the output differs from the reference, the command says where and exits with status 1.
-- `python -m benchmarks render` rebuilds the generated part of this file, the chart and the table in the README, and the two charts in `docs/` from every results file, without running anything. `run` ends with the same step. After a merge conflict in any of them, rerun it.
+- `python -m benchmarks render` rebuilds the results section and both chart SVGs from the saved measurements. Use it after merging results. Each `run` ends with this step.
 - `python -m benchmarks reference` downloads the page afresh, pins its date and hash, and rebuilds the reference records. It is needed only when the page changes. Spot-check the records by hand before you commit them.
 
 A run writes only into the git-ignored `benchmarks/.cache`, and its servers use whatever port is free, so runs in separate checkouts can overlap. [`benchmarks/README.md`](benchmarks/README.md) explains the harness and how to add a tool.
