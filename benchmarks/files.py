@@ -1,4 +1,4 @@
-"""Write files the way the harness always does: atomically, creating the folder."""
+"""Write benchmark files atomically, creating missing parent directories."""
 
 from __future__ import annotations
 

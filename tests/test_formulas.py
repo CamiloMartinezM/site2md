@@ -1,4 +1,4 @@
-"""Installed-command and extraction tests for TeX formulas in page text."""
+"""Test conversion and extraction of TeX formulas in page text."""
 
 from __future__ import annotations
 
@@ -12,13 +12,18 @@ from tests.formula_test_support import (
     read_document,
 )
 
-FORMULA_PARAGRAPHS = r"""<p>A vector $x_{i}\in\mathbb{R}^{n}$ and its largest entry $y_{\mathrm{max}} = \max_i y_i$.</p>
+FORMULA_PARAGRAPHS = (
+    r"<p>A vector $x_{i}\in\mathbb{R}^{n}$ and its largest entry "
+    r"""$y_{\mathrm{max}} = \max_i y_i$.</p>
 <p>Display maths: $$a_1 * b_2 = c_3$$ and also \(x_i * y_i\) and \[s_n = \sum_{k=1}^{n} a_k\]</p>
 <p>Sphinx writes <span class="math notranslate nohighlight">\(a_i * b_i\)</span> in a page.</p>
 <p>Outside maths, snake_case and 2 * 3 are plain text.</p>
 <p>It costs $5 for one and $10 for two_pack items.</p>
 """
-FORMULA_MARKDOWN = r"""A vector $x_{i}\in\mathbb{R}^{n}$ and its largest entry $y_{\mathrm{max}} = \max_i y_i$.
+)
+FORMULA_MARKDOWN = (
+    r"A vector $x_{i}\in\mathbb{R}^{n}$ and its largest entry "
+    r"""$y_{\mathrm{max}} = \max_i y_i$.
 
 Display maths: $$a_1 * b_2 = c_3$$ and also \(x_i * y_i\) and \[s_n = \sum_{k=1}^{n} a_k\]
 
@@ -27,8 +32,9 @@ Sphinx writes \(a_i * b_i\) in a page.
 Outside maths, snake\_case and 2 \* 3 are plain text.
 
 It costs $5 for one and $10 for two\_pack items."""
+)
 
-# Each paragraph holds dollar signs or backslashes that are not a formula, so it is escaped as before.
+# Dollar signs and backslashes in ordinary prose still need escaping.
 PROSE_PARAGRAPHS = r"""<p>A lone $ sign, then x_1 and $ y_2 are text.</p>
 <p>A space before the closing sign $x_1 $ and a digit after it $a_b$1 are text.</p>
 <p>An escaped pair \$a_b\$ is text.</p>
@@ -62,7 +68,9 @@ class FormulaConversionTests(PageBuildTestCase):
     def test_remote_build_keeps_the_characters_of_a_formula(self) -> None:
         source, markdown = self.build_remote(PAGE_START + FORMULA_PARAGRAPHS + PAGE_END)
 
-        self.assertEqual(markdown, f"\n\n<!-- Source: {source} -->\n\n{FORMULA_MARKDOWN}\n\n---\n\n")
+        self.assertEqual(
+            markdown, f"\n\n<!-- Source: {source} -->\n\n{FORMULA_MARKDOWN}\n\n---\n\n"
+        )
 
     def test_both_routes_of_the_converter_keep_the_characters_of_a_formula(self) -> None:
         page = PAGE_START + SECOND_PARSE_MARKER + FORMULA_PARAGRAPHS + PAGE_END
@@ -90,7 +98,9 @@ class FormulaConversionTests(PageBuildTestCase):
     def test_prose_around_a_formula_in_one_text_node_is_escaped_as_before(self) -> None:
         markdown = self.build_local(PAGE_START + MIXED_PARAGRAPH + PAGE_END)
 
-        self.assertEqual(markdown, f"\n\n<!-- Source: index.html -->\n\n{MIXED_MARKDOWN}\n\n---\n\n")
+        self.assertEqual(
+            markdown, f"\n\n<!-- Source: index.html -->\n\n{MIXED_MARKDOWN}\n\n---\n\n"
+        )
 
 
 class FormulaExtractionTests(unittest.TestCase):
@@ -122,7 +132,9 @@ class FormulaExtractionTests(unittest.TestCase):
             [document.source_text(node.span) for node in formulas],
             ["$a*b*c$", "\\(m_a * m_b\\)"],
         )
-        self.assertEqual([(node.span.start_line, node.span.end_line) for node in formulas], [(3, 3)] * 2)
+        self.assertEqual(
+            [(node.span.start_line, node.span.end_line) for node in formulas], [(3, 3)] * 2
+        )
 
     def test_display_formula_over_several_lines_keeps_exact_spans_for_every_line_ending(
         self,

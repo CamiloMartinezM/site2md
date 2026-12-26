@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from benchmarks.catalog import load_tool, tool_ids
@@ -20,12 +21,19 @@ from benchmarks.results import load_results
 
 
 def render_files() -> dict[Path, str]:
-    """Return the new text of BENCHMARKS.md, the README and both charts, built from the committed files."""
+    """Rebuild the benchmark documents and charts in memory.
+
+    Returns:
+        dict[Path, str]: New contents keyed by destination path.
+
+    Raises:
+        HarnessError: If a definition, pin or document marker is invalid.
+    """
     tools = [load_tool(TOOLS_DIRECTORY / tool_id) for tool_id in tool_ids()]
     results = load_results()
     pin = read_pin()
     generated = render_generated(tools, results, page_date=pin.downloaded, page_sha256=pin.sha256)
-    documents = {
+    documents: dict[Path, Callable[[str], str]] = {
         BENCHMARKS_DOCUMENT: lambda document: splice_generated(document, generated),
         README_DOCUMENT: lambda document: render_readme(document, tools, results),
     }

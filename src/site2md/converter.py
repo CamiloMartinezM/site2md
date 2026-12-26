@@ -1,20 +1,26 @@
-"""Module for converting HTML content to Markdown."""
+"""Convert HTML to Markdown while preserving formulas and source attribution."""
 
 from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup, Comment, NavigableString, Tag
-from bs4.element import PreformattedString
+from bs4 import BeautifulSoup
+from bs4.element import Comment, NavigableString, PreformattedString, Tag
 from markdownify import MarkdownConverter
 
 from site2md._formulas import FORMULA
 from site2md._mathml import math_to_tex
 from site2md.downloader import RemotePage
+
+if TYPE_CHECKING:
+    # Match Tag.find_parent without importing newer type aliases on Beautiful Soup 4.12.
+    from bs4._typing import _StrainableAttribute
+    from bs4.element import _OptionalFindMethodName
 
 _EXCLUDED_TAG_NAMES = frozenset({"nav", "script", "style", "noscript"})
 _EXCLUDED_CLASS_NAMES = frozenset(
@@ -28,36 +34,61 @@ _EXCLUDED_CLASS_NAMES = frozenset(
         "headerlink",
     }
 )
-# Some html.parser versions read the text of these elements raw, so it changes when it is parsed twice.
+# Reparsing raw text can change its contents on some html.parser versions.
 _RAW_TEXT_TAG_NAMES = frozenset({"iframe", "noembed", "noframes", "plaintext", "xmp"})
 # The wrappers of a rendered formula, whose MathML says what their hidden visual copy shows again.
 _FORMULA_CLASS_NAMES = frozenset({"katex", "MathJax"})
-# MathJax 2 keeps the author's TeX in a script of this type, and a display formula says so in its mode.
+# MathJax 2 stores TeX in the script body and marks display formulas in its type.
 _TEX_SCRIPT_TYPE = re.compile(r"\s*math/tex\s*(?:;\s*mode\s*=\s*(display))?\s*", re.IGNORECASE)
 
 
 class _Tag(Tag):
-    """A tag that finds a parent by name without a search filter: markdownify asks at every element."""
+    """Optimize the repeated parent searches that markdownify makes by tag name."""
 
-    def find_parent(self, name: Any = None, attrs: Any = {}, **kwargs: Any) -> Tag | None:
+    def find_parent(
+        self,
+        name: _OptionalFindMethodName = None,
+        attrs: dict[str, _StrainableAttribute] | None = None,
+        **kwargs: _StrainableAttribute,
+    ) -> Tag | None:
+        """Search ancestors directly for simple tag names.
+
+        Args:
+            name: Tag name or another Beautiful Soup filter.
+            attrs: Additional attribute filters.
+            **kwargs: Extra filters supported by Beautiful Soup.
+
+        Returns:
+            Tag | None: The nearest matching ancestor, or None when no ancestor matches.
+        """
         if type(name) is str and not attrs and not kwargs:
             parent = self.parent
             while parent is not None and parent.name != name:
                 parent = parent.parent
             return parent
-        return super().find_parent(name, attrs, **kwargs)
+        return super().find_parent(name, attrs or {}, **kwargs)
 
 
 class _Converter(MarkdownConverter):
-    """A converter that writes formulas as TeX, and a loose list with blank lines between its items."""
+    """Preserve TeX formulas and loose-list spacing in Markdown."""
 
-    def __init__(self, **options: Any) -> None:
-        super().__init__(**options)
-        # The last item of each loose list, by the id of its list, so that a list is read once and not at every item.
+    def __init__(self) -> None:
+        """Use ATX headings and a per-document cache for loose lists."""
+        super().__init__(heading_style="atx")
+        # Cache the last item by list ID to avoid scanning the list for every item.
         self._last_items_of_loose_lists: dict[int, Tag | None] = {}
 
     def convert_li(self, el: Tag, text: str | None, parent_tags: set[str]) -> str:
-        """Write a list item, and a blank line after it unless it is the last of a loose list."""
+        """Render a list item with the spacing of its enclosing list.
+
+        Args:
+            el: List item to render.
+            text: Converted contents of the item.
+            parent_tags: Names of enclosing HTML elements.
+
+        Returns:
+            str: Markdown with a blank line between consecutive items in a loose list.
+        """
         item: str = super().convert_li(el, text, parent_tags)  # type: ignore[misc]
         parent = el.parent
         if parent is None:
@@ -67,18 +98,35 @@ class _Converter(MarkdownConverter):
         return item + "\n" if last_item is not None and last_item is not el else item
 
     def _last_item_of_loose_list(self, list_tag: Tag) -> Tag | None:
-        """Return the last item of a list where an item has a paragraph as a direct child, else None."""
+        """Find and cache the last item of a loose list.
+
+        Args:
+            list_tag: Enclosing list element.
+
+        Returns:
+            Tag | None: The last item, or None if no item directly contains a paragraph.
+        """
         key = id(list_tag)
         if key not in self._last_items_of_loose_lists:
             items = [c for c in list_tag.children if isinstance(c, Tag) and c.name == "li"]
-            is_loose = any(isinstance(c, Tag) and c.name == "p" for item in items for c in item.children)
+            is_loose = any(
+                isinstance(c, Tag) and c.name == "p" for item in items for c in item.children
+            )
             self._last_items_of_loose_lists[key] = items[-1] if is_loose else None
         return self._last_items_of_loose_lists[key]
 
     def escape(self, text: str, parent_tags: set[str]) -> str:
-        """Escape the text of a node except its formulas, where `_` and `*` are TeX and not Markdown."""
+        """Escape prose while preserving TeX syntax inside formulas.
+
+        Args:
+            text: Text that may contain TeX expressions.
+            parent_tags: Enclosing tags that control Markdown escaping.
+
+        Returns:
+            str: Escaped Markdown with each formula intact.
+        """
         # The stub of markdownify 1.2 leaves out `escape`, which every supported version has.
-        escape_prose = super().escape  # type: ignore[misc]
+        escape_prose: Callable[[str, set[str]], str] = super().escape  # type: ignore[misc]
         # Every formula holds a dollar sign or a backslash, and most text holds neither.
         if "$" not in text and "\\" not in text:
             return escape_prose(text, parent_tags)
@@ -92,35 +140,76 @@ class _Converter(MarkdownConverter):
         return "".join(escaped)
 
     def convert_math(self, el: Tag, text: str, parent_tags: set[str]) -> str:
-        """Write a MathML formula as TeX, or keep it as the page's element when there is no TeX for it."""
+        """Render MathML using the element's display mode.
+
+        Args:
+            el: MathML element to render.
+            text: Converted child text supplied by markdownify.
+            parent_tags: Names of enclosing HTML elements.
+
+        Returns:
+            str: An inline or display formula, or the original MathML if unsupported.
+        """
         is_display = el.get("display") == "block" or el.find_parent(class_="katex-display")
         return _write_math(el, is_display=bool(is_display))
 
     def convert_mjx_container(self, el: Tag, text: str, parent_tags: set[str]) -> str:
-        """Write a MathJax 3 formula from its assistive MathML, the only text it has."""
+        """Render the assistive MathML in a MathJax 3 container.
+
+        Args:
+            el: Container for the rendered formula.
+            text: Fallback text when no MathML is present.
+            parent_tags: Names of enclosing HTML elements.
+
+        Returns:
+            str: The rendered formula or the fallback text.
+        """
         math = el.find("math")
         if not isinstance(math, Tag):
             return text
         return _write_math(math, is_display=el.get("display") == "true")
 
     def convert_script(self, el: Tag, text: str, parent_tags: set[str]) -> str:
-        """Write a MathJax 2 source as a formula, and nothing for any other script."""
+        """Render MathJax 2 source scripts as formulas.
+
+        Args:
+            el: Script element to inspect.
+            text: Converted child text supplied by markdownify.
+            parent_tags: Names of enclosing HTML elements.
+
+        Returns:
+            str: Delimited TeX, or an empty string for other scripts.
+        """
         script_type = _tex_script_type(el)
-        # `_clean_soup` removes every other script, but a tree that is parsed a second time is not cleaned again.
+        # Reparsing can introduce scripts after the initial cleanup.
         if script_type is None:
             return ""
         return _write_tex(el.get_text().strip(), is_display=bool(script_type.group(1)))
 
 
-def _parse(markup: str | bytes, encoding: str | None = None) -> BeautifulSoup:
-    """Parse HTML with the standard-library parser."""
-    return BeautifulSoup(
-        markup, "html.parser", from_encoding=encoding, element_classes={Tag: _Tag}
-    )
+def _parse(markup: str | bytes, *, encoding: str | None = None) -> BeautifulSoup:
+    """Parse HTML with the standard-library parser.
+
+    Args:
+        markup: HTML text or the response body.
+        encoding: Optional character encoding of a byte string.
+
+    Returns:
+        BeautifulSoup: An HTML tree whose tags support direct ancestor lookup.
+    """
+    return BeautifulSoup(markup, "html.parser", from_encoding=encoding, element_classes={Tag: _Tag})
 
 
 def _resolve_reference(reference: str, base_url: str) -> str:
-    """Resolve one web reference without changing local or non-HTTP references."""
+    """Resolve a link or image reference against the document base.
+
+    Args:
+        reference: Value of the href or src attribute.
+        base_url: Absolute URL used for relative references.
+
+    Returns:
+        str: A resolved web URL, or the original empty, fragment or non-web reference.
+    """
     if not reference or reference.startswith("#"):
         return reference
 
@@ -131,13 +220,27 @@ def _resolve_reference(reference: str, base_url: str) -> str:
 
 
 def _tex_script_type(script: Tag) -> re.Match[str] | None:
-    """Return the match of a MathJax 2 source's type, or None for any other script."""
+    """Recognize a MathJax 2 TeX script.
+
+    Args:
+        script: Script whose type attribute describes the formula.
+
+    Returns:
+        re.Match[str] | None: A match capturing display mode when set, or None for another script.
+    """
     script_type = script.get("type")
     return _TEX_SCRIPT_TYPE.fullmatch(script_type) if isinstance(script_type, str) else None
 
 
 def _mathjax_output_before(script: Tag) -> list[Tag]:
-    """Return what MathJax 2 wrote for a source: its preview and its rendered frame, right before the script."""
+    """Find duplicate visual output before a MathJax source script.
+
+    Args:
+        script: Script containing the original TeX.
+
+    Returns:
+        list[Tag]: Adjacent MathJax siblings ordered from nearest to farthest.
+    """
     written: list[Tag] = []
     sibling = script.find_previous_sibling(True)
     while isinstance(sibling, Tag) and any(
@@ -149,22 +252,40 @@ def _mathjax_output_before(script: Tag) -> list[Tag]:
 
 
 def _write_tex(tex: str, *, is_display: bool) -> str:
-    """Write TeX between dollar signs, and a display formula in a paragraph of its own."""
+    """Delimit a TeX formula for Markdown.
+
+    Args:
+        tex: TeX source without delimiters.
+        is_display: Place the formula in its own paragraph.
+
+    Returns:
+        str: Delimited TeX or an empty string for an empty formula.
+    """
     if not tex:
         return ""
     return f"\n\n$${tex}$$\n\n" if is_display else f"${tex}$"
 
 
 def _write_math(math: Tag, *, is_display: bool) -> str:
-    """Write a `<math>` element as a formula, or as the page's element when it has no TeX."""
+    """Render a MathML element as a Markdown formula when possible.
+
+    Args:
+        math: MathML element to convert.
+        is_display: Use display delimiters for the converted formula.
+
+    Returns:
+        str: Delimited TeX or the original markup if conversion is unavailable.
+    """
     tex = math_to_tex(math)
     return str(math) if tex is None else _write_tex(tex, is_display=is_display)
 
 
-def _clean_soup(soup: BeautifulSoup, source_url: str | None = None) -> None:
-    """Remove elements excluded from generated Markdown, and resolve a remote page's references.
+def _clean_soup(soup: BeautifulSoup, *, source_url: str | None = None) -> None:
+    """Remove excluded elements and resolve remote references in place.
 
-    A source URL makes relative links and images absolute, using HTML base URL rules.
+    Args:
+        soup: Parsed tree to modify.
+        source_url: Final page URL for resolving relative links, or None for local content.
     """
     # One pass over the tags: every find_all call would walk the whole tree again.
     base_url = source_url
@@ -203,18 +324,24 @@ def _clean_soup(soup: BeautifulSoup, source_url: str | None = None) -> None:
 
 
 def _settle(content: Tag) -> bool:
-    """Join neighbouring text nodes, and return whether the content's serialized form parses to the same tree.
+    """Join neighboring text nodes and check whether the tree needs reparsing.
 
-    0.5.0 rendered every page from its serialized form, so this is what keeps the Markdown the same.
+    Reparsing ambiguous content preserves the Markdown produced by version 0.5.0.
+
+    Args:
+        content: Subtree selected for conversion.
+
+    Returns:
+        bool: True when serialization and reparsing would preserve the tree.
     """
     split: list[NavigableString] = []
     for node in content.descendants:
         if isinstance(node, Tag):
-            # Before 4.15, Beautiful Soup can leave a self-closing void element open, with content inside.
+            # Before 4.15, Beautiful Soup can leave void elements open with children.
             if node.contents and (node.name in _RAW_TEXT_TAG_NAMES or node.can_be_empty_element):
                 return False
         elif isinstance(node, PreformattedString):
-            # A doctype is written with a line break after it, and a declaration comes back as a comment.
+            # Reparsing adds a newline after doctypes and turns declarations into comments.
             if not isinstance(node, Comment):
                 return False
         elif (
@@ -222,7 +349,7 @@ def _settle(content: Tag) -> bool:
             and isinstance(node.previous_sibling, NavigableString)
             and not isinstance(node.previous_sibling, PreformattedString)
         ):
-            # A removed element, or an end tag without a start tag, leaves two text nodes side by side.
+            # Removed elements or unmatched end tags can leave adjacent text nodes.
             split.append(node)
     for text in split:
         before = text.previous_sibling
@@ -234,7 +361,16 @@ def _settle(content: Tag) -> bool:
 
 
 def _render_markdown(soup: BeautifulSoup, content: Tag, source: str) -> str:
-    """Convert the cleaned content of a tree and prepend its source attribution."""
+    """Convert the cleaned content of a tree and prepend its source attribution.
+
+    Args:
+        soup: Parsed page containing the chosen subtree.
+        content: Subtree to include in the output.
+        source: Filename or URL to identify the page.
+
+    Returns:
+        str: Markdown prefixed with a source comment.
+    """
     if _settle(content):
         if content is not soup:
             content.extract()
@@ -246,7 +382,15 @@ def _render_markdown(soup: BeautifulSoup, content: Tag, source: str) -> str:
 
 
 def _convert_soup_to_markdown(soup: BeautifulSoup, source: str) -> str:
-    """Clean parsed HTML and add its source attribution to Markdown output."""
+    """Clean parsed HTML and add its source attribution to Markdown output.
+
+    Args:
+        soup: Local HTML tree to clean in place.
+        source: Input filename used for attribution.
+
+    Returns:
+        str: Markdown for the main content or the full page when no main region exists.
+    """
     _clean_soup(soup)
     main_content = (
         soup.find("main")
@@ -255,18 +399,31 @@ def _convert_soup_to_markdown(soup: BeautifulSoup, source: str) -> str:
         or soup.body
         or soup
     )
-    # A search by name or class finds tags only.
-    return _render_markdown(soup, cast(Tag, main_content), source)
+    return _render_markdown(soup, main_content, source)
 
 
 def md(soup: BeautifulSoup) -> str:
-    """Render a parsed tree as Markdown."""
-    # Keeps the name of the markdownify function it replaced, which the tests swap to make a conversion fail.
-    return _Converter(heading_style="atx").convert_soup(soup)
+    """Render a parsed tree as Markdown.
+
+    Args:
+        soup: Clean tree ready for conversion.
+
+    Returns:
+        str: Markdown with ATX headings and preserved formulas.
+    """
+    # Keep the original function name so tests can substitute a failing converter.
+    return _Converter().convert_soup(soup)
 
 
 def convert_html_to_markdown(html_path: Path) -> str:
-    """Convert a local HTML file to a Markdown string."""
+    """Read and convert a local UTF-8 HTML file.
+
+    Args:
+        html_path: Source file to read.
+
+    Returns:
+        str: Attributed Markdown, or an error comment if conversion failed.
+    """
     try:
         soup = _parse(html_path.read_text(encoding="utf-8"))
         return _convert_soup_to_markdown(soup, html_path.name)
@@ -276,7 +433,14 @@ def convert_html_to_markdown(html_path: Path) -> str:
 
 
 def convert_remote_page_to_markdown(page: RemotePage) -> str:
-    """Convert a remote page while retaining usable remote references."""
-    soup = _parse(page.content, page.encoding)
-    _clean_soup(soup, page.source_url)
+    """Convert a remote page while retaining usable remote references.
+
+    Args:
+        page: Fetched page with its final URL and optional character encoding.
+
+    Returns:
+        str: Attributed Markdown with resolved links and image references.
+    """
+    soup = _parse(page.content, encoding=page.encoding)
+    _clean_soup(soup, source_url=page.source_url)
     return _render_markdown(soup, soup.body or soup, page.source_url)

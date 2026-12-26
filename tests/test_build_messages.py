@@ -1,4 +1,4 @@
-"""Installed-command tests that build prints the text it was given as it is, brackets and all."""
+"""Check that build messages preserve brackets and other markup in user input."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import re
 import sys
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 
 from tests.cli_test_support import (
@@ -30,9 +31,13 @@ class BuildMessageTests(InstalledCliTestCase):
         self,
         *arguments: object,
         returncode: int = 0,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> list[str]:
-        """Build with and without the progress bar, and return the lines that both runs print."""
+        """Compare output from builds with and without a progress bar.
+
+        Returns:
+            list[str]: The message lines common to both runs.
+        """
         environment = {**WIDE, **(extra_environment or {})}
         with_bar = self.run_site2md("build", *arguments, extra_environment=environment)
         without_bar = self.run_site2md(
@@ -52,14 +57,22 @@ class BuildMessageTests(InstalledCliTestCase):
 
     @staticmethod
     def write_page(folder: Path) -> Path:
-        """Create the folder with one page in it, and return the folder."""
+        """Create a single-page local site.
+
+        Returns:
+            Path: The folder containing the new index.html file.
+        """
         folder.mkdir()
         (folder / "index.html").write_text(PAGE, encoding="utf-8")
         return folder
 
     @staticmethod
     def local_lines(pages: Path, output: Path) -> list[str]:
-        """Return the lines of a local build of one page, as the issue words them."""
+        """Describe a successful local build of one page.
+
+        Returns:
+            list[str]: Expected messages in the order the command prints them.
+        """
         return [
             f"Scanning {pages} for HTML files...",
             "Found 1 HTML files.",
@@ -78,7 +91,9 @@ class BuildMessageTests(InstalledCliTestCase):
             self.assertEqual(lines, self.local_lines(pages, output))
             self.assertIn("Hello", output.read_text(encoding="utf-8"))
 
-    def test_local_build_keeps_the_separator_before_a_folder_that_starts_with_a_bracket(self) -> None:
+    def test_local_build_keeps_the_separator_before_a_folder_that_starts_with_a_bracket(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             pages = self.write_page(root / "[x]")
@@ -96,7 +111,9 @@ class BuildMessageTests(InstalledCliTestCase):
 
                 self.assertEqual(lines, [f"Error: Input '{name}' does not exist."])
 
-    def test_site_build_with_a_failing_link_that_closes_a_tag_prints_its_warning_and_exits_0(self) -> None:
+    def test_site_build_with_a_failing_link_that_closes_a_tag_prints_its_warning_and_exits_0(
+        self,
+    ) -> None:
         entry = b'<html><body><main><p>Entry</p><a href="/item[/x]">one</a></main></body></html>'
         routes: dict[str, Route] = {
             "/entry": (200, HTML, entry),
@@ -118,7 +135,10 @@ class BuildMessageTests(InstalledCliTestCase):
             self.assertEqual(
                 lines,
                 [
-                    f"Warning: Could not fetch {server.origin}/item[/x]: Final response returned HTTP 404.",
+                    (
+                        f"Warning: Could not fetch {server.origin}/item[/x]: "
+                        "Final response returned HTTP 404."
+                    ),
                     "Fetched 1; skipped 0; failed 1.",
                     f"Success! Markdown created at {output}",
                 ],

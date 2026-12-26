@@ -1,4 +1,4 @@
-"""Tests for comparing a tool's output with the benchmark reference."""
+"""Test comparisons between a tool's output and the benchmark reference."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ REFERENCE: JsonValue = [
     {"name": "Andorra", "capital": "Andorra la Vella", "population": 84000, "area_km2": 468.0},
     {"name": "Antarctica", "capital": None, "population": 0, "area_km2": 14000000.0},
 ]
-ANDORRA_TEXT = '{"name": "Andorra", "capital": "Andorra la Vella", "population": 84000, "area_km2": 468.0}'
+ANDORRA_TEXT = (
+    '{"name": "Andorra", "capital": "Andorra la Vella", "population": 84000, "area_km2": 468.0}'
+)
 ANTARCTICA_TEXT = '{"name": "Antarctica", "capital": null, "population": 0, "area_km2": 14000000.0}'
 REFERENCE_TEXT = f"[{ANDORRA_TEXT}, {ANTARCTICA_TEXT}]"
 
@@ -24,7 +26,8 @@ class FirstDifferenceTests(unittest.TestCase):
 
     def test_whitespace_key_order_and_number_notation_are_ignored(self) -> None:
         output = """[
-            {"area_km2": 468.0, "population": 84000, "capital": "Andorra la Vella", "name": "Andorra"},
+            {"area_km2": 468.0, "population": 84000,
+             "capital": "Andorra la Vella", "name": "Andorra"},
             {"name": "Antarctica", "capital": null, "population": 0, "area_km2": 1.4E7}
         ]"""
         self.assertIsNone(first_difference(output, REFERENCE))
@@ -77,7 +80,7 @@ class FirstDifferenceTests(unittest.TestCase):
 
 
 class UnorderedDifferenceTests(unittest.TestCase):
-    """Check that a crawl's output may come in any order but must hold exactly the reference records."""
+    """Check that a crawl returns exactly the reference records in any order."""
 
     def test_the_reference_in_another_order_matches(self) -> None:
         self.assertIsNone(unordered_difference(f"[{ANTARCTICA_TEXT}, {ANDORRA_TEXT}]", REFERENCE))
@@ -85,7 +88,8 @@ class UnorderedDifferenceTests(unittest.TestCase):
     def test_whitespace_key_order_and_number_notation_are_ignored(self) -> None:
         output = """[
             {"name": "Antarctica", "capital": null, "population": 0, "area_km2": 1.4E7},
-            {"area_km2": 468.0, "population": 84000, "capital": "Andorra la Vella", "name": "Andorra"}
+            {"area_km2": 468.0, "population": 84000,
+             "capital": "Andorra la Vella", "name": "Andorra"}
         ]"""
         self.assertIsNone(unordered_difference(output, REFERENCE))
 
@@ -97,7 +101,9 @@ class UnorderedDifferenceTests(unittest.TestCase):
 
     def test_a_record_that_is_not_in_the_reference_is_named(self) -> None:
         decoy = '{"name": "Decoyland", "capital": "Decoy City", "population": 1, "area_km2": 2.0}'
-        difference = unordered_difference(f"[{ANDORRA_TEXT}, {ANTARCTICA_TEXT}, {decoy}]", REFERENCE)
+        difference = unordered_difference(
+            f"[{ANDORRA_TEXT}, {ANTARCTICA_TEXT}, {decoy}]", REFERENCE
+        )
         self.assertIsNotNone(difference)
         self.assertIn("unexpected", str(difference))
         self.assertIn("Decoyland", str(difference))
@@ -111,7 +117,9 @@ class UnorderedDifferenceTests(unittest.TestCase):
         self.assertIsNotNone(unordered_difference(f"[{ANDORRA_TEXT}, {antarctica}]", REFERENCE))
 
     def test_a_repeated_record_is_named(self) -> None:
-        difference = unordered_difference(f"[{ANDORRA_TEXT}, {ANTARCTICA_TEXT}, {ANDORRA_TEXT}]", REFERENCE)
+        difference = unordered_difference(
+            f"[{ANDORRA_TEXT}, {ANTARCTICA_TEXT}, {ANDORRA_TEXT}]", REFERENCE
+        )
         self.assertIsNotNone(difference)
         self.assertIn("repeated", str(difference))
         self.assertIn("Andorra", str(difference))

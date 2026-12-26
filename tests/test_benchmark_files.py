@@ -1,4 +1,4 @@
-"""Tests for the harness's atomic file writes."""
+"""Check atomic writes in the benchmark harness."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ class WriteAtomicallyTests(unittest.TestCase):
     """Check what a write leaves in the destination folder."""
 
     def setUp(self) -> None:
+        """Create a temporary directory for the file operations."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.folder = Path(temporary.name)

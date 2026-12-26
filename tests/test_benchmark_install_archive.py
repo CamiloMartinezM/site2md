@@ -1,4 +1,4 @@
-"""Tests for the script that installs a tool from a release archive, such as pandoc or site2md's executable."""
+"""Test tool installation from a release archive on the local server."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 
 from benchmarks.paths import TOOLS_DIRECTORY
@@ -22,12 +23,17 @@ class InstallArchiveTests(unittest.TestCase):
     """Check that an archive is unpacked only when its SHA-256 is the pinned one."""
 
     def setUp(self) -> None:
+        """Create an isolated destination for the installation."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.destination = Path(temporary.name) / "environment"
 
     def run_script(self, url: str, sha256: str) -> subprocess.CompletedProcess[str]:
-        """Run the script on a URL with a pinned checksum."""
+        """Run the installer with a URL and pinned checksum.
+
+        Returns:
+            subprocess.CompletedProcess[str]: Exit status and captured installation messages.
+        """
         return subprocess.run(
             [sys.executable, str(INSTALL_ARCHIVE), url, sha256, str(self.destination)],
             capture_output=True,
@@ -37,7 +43,11 @@ class InstallArchiveTests(unittest.TestCase):
         )
 
     def install(self, archive: bytes, sha256: str) -> subprocess.CompletedProcess[str]:
-        """Serve an archive on 127.0.0.1 and run the script against it."""
+        """Serve the archive on the loopback interface and run the installer.
+
+        Returns:
+            subprocess.CompletedProcess[str]: The installer's exit status and text streams.
+        """
         with FixtureServer({ARCHIVE_PATH: archive}) as server:
             return self.run_script(server.origin + ARCHIVE_PATH, sha256)
 
@@ -67,8 +77,12 @@ class InstallArchiveTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
 
 
-def _zip_of(files: dict[str, bytes]) -> bytes:
-    """Return a zip archive that holds the given files."""
+def _zip_of(files: Mapping[str, bytes]) -> bytes:
+    """Package the given files in memory.
+
+    Returns:
+        bytes: A ZIP archive containing the specified names and contents.
+    """
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for name, contents in files.items():

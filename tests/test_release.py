@@ -1,23 +1,23 @@
-"""Installed release metadata tests for site2md."""
+"""Check the metadata and CLI of the installed site2md release."""
 
 from __future__ import annotations
 
 import os
 import re
 import subprocess
-import sys
 import unittest
 from importlib.metadata import metadata, requires, version
-from pathlib import Path
 
 from packaging.requirements import Requirement
+
+from tests.cli_test_support import installed_command
 
 
 class ReleaseMetadataTests(unittest.TestCase):
     """Exercise package identity and compatibility through installed metadata."""
 
-    def test_package_and_cli_report_version_0_7_0(self) -> None:
-        command = Path(sys.executable).with_name("site2md")
+    def test_package_and_cli_report_version_0_8_0(self) -> None:
+        command = installed_command()
 
         result = subprocess.run(
             [str(command), "--version"],
@@ -28,18 +28,16 @@ class ReleaseMetadataTests(unittest.TestCase):
             env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
 
-        self.assertEqual(version("site2md"), "0.7.0")
+        self.assertEqual(version("site2md"), "0.8.0")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "0.7.0")
+        self.assertEqual(result.stdout.strip(), "0.8.0")
 
     def test_python_and_extraction_dependencies_match_supported_versions(self) -> None:
         package_metadata = metadata("site2md")
         requirements = [Requirement(value) for value in requires("site2md") or ()]
         marko = [requirement for requirement in requirements if requirement.name == "marko"]
         jsonschema = [
-            requirement
-            for requirement in requirements
-            if requirement.name == "jsonschema"
+            requirement for requirement in requirements if requirement.name == "jsonschema"
         ]
 
         self.assertEqual(package_metadata["Requires-Python"], ">=3.10")
@@ -60,7 +58,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertEqual([str(requirement) for requirement in jsonschema], ["jsonschema<5,>=4.18"])
 
     def test_build_help_documents_traversal_contract(self) -> None:
-        command = Path(sys.executable).with_name("site2md")
+        command = installed_command()
 
         # Rich draws ASCII borders on non-UTF-8 output, such as cp1252 pipes on Windows.
         result = subprocess.run(

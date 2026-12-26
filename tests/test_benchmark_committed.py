@@ -1,4 +1,4 @@
-"""Tests for the committed benchmark files, including those that later tickets add."""
+"""Check the committed benchmark results and tool definitions."""
 
 from __future__ import annotations
 
@@ -17,7 +17,11 @@ class CommittedBenchmarksTests(unittest.TestCase):
 
     @staticmethod
     def _strings(value: JsonValue) -> Iterator[str]:
-        """Yield every string, key or value, in a parsed JSON document."""
+        """Walk a parsed JSON document recursively.
+
+        Returns:
+            Iterator[str]: An iterator over its keys and string values.
+        """
         if isinstance(value, str):
             yield value
         elif isinstance(value, dict):
@@ -30,20 +34,28 @@ class CommittedBenchmarksTests(unittest.TestCase):
 
     @staticmethod
     def _offenders(result: dict[str, JsonValue]) -> list[str]:
-        """Return the strings of a results file that name a path or a machine."""
+        """Check for machine-specific paths in the results.
+
+        Returns:
+            list[str]: Suspicious strings, excluding valid crawl paths on the fixture server.
+        """
         absolute_path = re.compile(r"^[A-Za-z]:[\\/]|^/|\\\\|/Users/|/home/|\\Users\\")
-        # The pages that a crawl fetched are paths on the fixture server, so they start with a slash.
+        # Paths on the fixture server legitimately start with a slash.
         crawl = result.get("crawl")
         pages = crawl.get("extra_pages") if isinstance(crawl, dict) else None
         server_paths = {str(page) for page in pages} if isinstance(pages, list) else set()
-        texts = [text for text in CommittedBenchmarksTests._strings(result) if text not in server_paths]
+        texts = [
+            text for text in CommittedBenchmarksTests._strings(result) if text not in server_paths
+        ]
         return [
             *(text for text in texts if absolute_path.search(text)),
             *(page for page in sorted(server_paths) if not re.fullmatch(r"/[\w./-]*", page)),
         ]
 
     def test_a_crawled_page_is_a_server_path_but_a_file_path_is_still_found(self) -> None:
-        self.assertEqual(self._offenders({"crawl": {"extra_pages": ["/", "/level-3/page-1.html"]}}), [])
+        self.assertEqual(
+            self._offenders({"crawl": {"extra_pages": ["/", "/level-3/page-1.html"]}}), []
+        )
         file_path = "C:\\Users\\me\\page.html"
         self.assertEqual(self._offenders({"crawl": {"extra_pages": [file_path]}}), [file_path])
         self.assertEqual(self._offenders({"install": {"packages": {file_path: "1"}}}), [file_path])
@@ -63,6 +75,7 @@ class Crawl4aiToolTests(unittest.TestCase):
     """Check what the crawl4ai definition promises, since CI cannot install crawl4ai to see it."""
 
     def setUp(self) -> None:
+        """Load the pinned crawl4ai tool definition."""
         self.tool = load_tool(TOOLS_DIRECTORY / "crawl4ai")
 
     def test_it_is_pinned_to_one_exact_version(self) -> None:
@@ -81,17 +94,22 @@ class Crawl4aiToolTests(unittest.TestCase):
 class Site2mdToolsTests(unittest.TestCase):
     """Check what the two site2md entries promise, since CI cannot install either to see it."""
 
-    ARCHIVE = "https://github.com/CamiloMartinezM/site2md/releases/download/v0.6.0/site2md-0.6.0-windows-x86_64.zip"
+    ARCHIVE = (
+        "https://github.com/CamiloMartinezM/site2md/releases/download/v0.6.0/"
+        "site2md-0.6.0-windows-x86_64.zip"
+    )
     ARCHIVE_SHA256 = "5f8056850556d57b4f984393c3aca9b714b61186457cc040e5ef49625d0a0ae7"
 
     def setUp(self) -> None:
+        """Load the package and standalone executable definitions."""
         self.package = load_tool(TOOLS_DIRECTORY / "site2md")
         self.executable = load_tool(TOOLS_DIRECTORY / "site2md-executable")
 
     def test_the_package_installs_the_0_6_0_tag(self) -> None:
         self.assertEqual(self.package.version, "0.6.0")
         self.assertEqual(
-            self.package.requirements, ("site2md @ git+https://github.com/CamiloMartinezM/site2md@v0.6.0",)
+            self.package.requirements,
+            ("site2md @ git+https://github.com/CamiloMartinezM/site2md@v0.6.0",),
         )
 
     def test_the_executable_is_pinned_to_the_0_6_0_archive_and_its_checksum(self) -> None:
@@ -112,8 +130,9 @@ class Site2mdToolsTests(unittest.TestCase):
         expected: dict[TaskName, str] = {
             "page": "site2md build {url} --no-progress --output page.md "
             "--extract benchmark.countries --entry-points-only --values-only",
-            "crawl": "site2md build {url} --mode site --max-pages 20 --max-depth 2 --no-progress --output page.md "
-            "--extract benchmark.countries --entry-points-only --values-only",
+            "crawl": "site2md build {url} --mode site --max-pages 20 --max-depth 2 "
+            "--no-progress --output page.md --extract benchmark.countries "
+            "--entry-points-only --values-only",
         }
         for tool in (self.package, self.executable):
             for task, command in expected.items():
@@ -124,17 +143,25 @@ class Site2mdToolsTests(unittest.TestCase):
     def test_both_entries_count_the_same_extractor_files_and_so_the_same_lines(self) -> None:
         for task in ("page", "crawl"):
             with self.subTest(task=task):
-                # The executable names the package's Extractor files by a path through the sibling folder.
+                # The executable references the package's Extractor through a sibling folder.
                 self.assertEqual(
-                    [(self.executable.directory / name).resolve() for name in self.executable.tasks[task].files],
-                    [(self.package.directory / name).resolve() for name in self.package.tasks[task].files],
+                    [
+                        (self.executable.directory / name).resolve()
+                        for name in self.executable.tasks[task].files
+                    ],
+                    [
+                        (self.package.directory / name).resolve()
+                        for name in self.package.tasks[task].files
+                    ],
                 )
                 self.assertEqual(
                     count_solution(self.executable, task, format_python=_unformatted),
                     count_solution(self.package, task, format_python=_unformatted),
                 )
 
-    def test_the_executable_finds_the_extractor_in_a_folder_installed_without_dependencies(self) -> None:
+    def test_the_executable_finds_the_extractor_in_a_folder_installed_without_dependencies(
+        self,
+    ) -> None:
         (command,) = self.executable.setup
         self.assertIn("--no-deps", command)
         folder = command[command.index("--target") + 1]
@@ -153,7 +180,11 @@ class Site2mdToolsTests(unittest.TestCase):
 
 
 def _unformatted(source: str) -> str:
-    """Stand in for the formatter, since these files are already formatted."""
+    """Skip formatting while checking line counts.
+
+    Returns:
+        str: The input source unchanged.
+    """
     return source
 
 

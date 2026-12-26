@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import NoReturn
 
+from site2md._output import write_atomic
 from site2md.extraction import ExtractionError
 from site2md.extraction import extract as extract_markdown
 
@@ -19,18 +20,34 @@ class FileExtractionError(Exception):
     """Report a failed extraction as the lines that tell the user why."""
 
     def __init__(self, lines: Sequence[str]) -> None:
+        """Keep the diagnostic lines in the order the command should print them.
+
+        Args:
+            lines: Failure details, one per output line.
+        """
         super().__init__("\n".join(lines))
         self.lines = tuple(lines)
 
 
 def _fail(message: str) -> NoReturn:
-    """Raise a failure that reports one concise message."""
+    """Raise a failure that reports one concise message.
+
+    Args:
+        message: Failure description without the error prefix.
+
+    Raises:
+        FileExtractionError: Always, with the supplied message.
+    """
     raise FileExtractionError([f"error: {message}"])
 
 
 @contextmanager
 def _discard_provider_output() -> Iterator[None]:
-    """Keep provider writes away from the command's public output streams."""
+    """Keep provider writes away from the command's public output streams.
+
+    Returns:
+        Iterator[None]: A single interval with both output streams redirected.
+    """
     streams = (sys.stdout, sys.stderr)
     for stream in streams:
         stream.flush()
@@ -68,6 +85,12 @@ def _write_standard_output(contents: bytes) -> None:
     """Write all bytes and report sink failures without deferred flush errors.
 
     Bytes already accepted by a stream cannot be rolled back if a later write fails.
+
+    Args:
+        contents: Serialized document to send to standard output.
+
+    Raises:
+        OSError: If the stream cannot accept all the bytes.
     """
     remaining = memoryview(contents)
     while remaining:
@@ -77,33 +100,18 @@ def _write_standard_output(contents: bytes) -> None:
         remaining = remaining[written:]
 
 
-def _write_atomic(destination: Path, contents: bytes) -> None:
-    """Replace a destination only after writing and flushing complete contents."""
-    temporary_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=destination.parent,
-            prefix=f".{destination.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary_file:
-            temporary_path = Path(temporary_file.name)
-            temporary_file.write(contents)
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        os.replace(temporary_path, destination)
-        temporary_path = None
-    finally:
-        if temporary_path is not None:
-            try:
-                temporary_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-
 def read_markdown_input(markdown_path: Path | None) -> bytes:
-    """Read the Markdown input from a file, or from standard input when the path is None."""
+    """Read a complete Markdown document.
+
+    Args:
+        markdown_path: Input file, or None to read standard input.
+
+    Returns:
+        bytes: Raw input bytes before UTF-8 validation.
+
+    Raises:
+        FileExtractionError: If the input cannot be read.
+    """
     try:
         if markdown_path is None:
             return sys.stdin.buffer.read()
@@ -120,12 +128,23 @@ def write_extraction(
     entry_points_only: bool,
     values_only: bool,
 ) -> list[str]:
-    """Extract from the bytes of a Markdown document and write the result.
+    """Extract records from Markdown bytes and write JSON.
 
-    Return the warning lines to print on standard error. Raise FileExtractionError, whose lines
-    the caller prints, when any step fails. The extract command and build --extract share this,
-    so both produce the same bytes. build passes the bytes that it saved, because reading a file
-    back right after writing it is slow on Windows.
+    Both extract and build --extract use the same bytes. The build command can pass its saved
+    Markdown directly to avoid reading the file back on Windows.
+
+    Args:
+        extractor_id: Exact ID of the installed Extractor.
+        input_bytes: Complete UTF-8 Markdown document.
+        output: JSON destination, or None for standard output.
+        entry_points_only: Skip distributions without an Extractor entry point.
+        values_only: Write only the array of record values.
+
+    Returns:
+        list[str]: Warning lines to print on standard error in their original order.
+
+    Raises:
+        FileExtractionError: If decoding, extraction, serialization or writing fails.
     """
     try:
         markdown = input_bytes.decode("utf-8")
@@ -133,9 +152,7 @@ def write_extraction(
         _fail("Markdown input is not valid UTF-8")
     try:
         with _discard_provider_output():
-            result = extract_markdown(
-                markdown, extractor_id, entry_points_only=entry_points_only
-            )
+            result = extract_markdown(markdown, extractor_id, entry_points_only=entry_points_only)
     except ExtractionError as error:
         raise FileExtractionError(
             [
@@ -154,7 +171,7 @@ def write_extraction(
         if output is None:
             _write_standard_output(serialized)
         else:
-            _write_atomic(output, serialized)
+            write_atomic(output, serialized)
     except OSError as error:
         _fail(f"could not write extraction result: {error}")
     return [

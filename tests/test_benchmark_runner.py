@@ -1,9 +1,8 @@
-"""Tests for how the runner turns a solution into one command line for hyperfine."""
+"""Check how the runner prepares commands for hyperfine."""
 
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -47,21 +46,36 @@ class RunCrawlTests(unittest.TestCase):
     """Check what the crawl task records for solutions that work and for solutions that don't."""
 
     def setUp(self) -> None:
+        """Create a fixture page and reserve an isolated workspace for the stub crawler."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.folder = Path(temporary.name)
         self.page = self.folder / "simple.html"
         self.page.write_text(make_page(), encoding="utf-8")
-        # run_crawl works in a folder named after the tool, inside the cache.
-        self.addCleanup(shutil.rmtree, CACHE_DIRECTORY / "work" / "stub-crawl", ignore_errors=True)
+        # Concurrent test runs need distinct tool IDs because the runner replaces <id>-crawl.
+        work = CACHE_DIRECTORY / "work"
+        work.mkdir(parents=True, exist_ok=True)
+        workspace = tempfile.TemporaryDirectory(dir=work, prefix="stub-", suffix="-crawl")
+        self.addCleanup(workspace.cleanup)
+        self.tool_id = Path(workspace.name).name.removesuffix("-crawl")
 
-    def crawl(self, code: str, *, output_file: str | None = None) -> tuple[bool, list[str], str | None]:
-        """Run a one-step crawl solution that runs a Python program, and return what the task recorded."""
+    def crawl(
+        self, code: str, *, output_file: str | None = None
+    ) -> tuple[bool, list[str], str | None]:
+        """Run a Python snippet as a one-step crawl solution.
+
+        Args:
+            code: Source of the stub crawler.
+            output_file: Expected output filename when the crawler writes its own file.
+
+        Returns:
+            tuple[bool, list[str], str | None]: Match status, extra pages and any mismatch reason.
+        """
         script = self.folder / "solution.py"
         script.write_text(code, encoding="utf-8")
         step = Step(f'"{sys.executable}" "{script}" {{url}}')
         tool = Tool(
-            id="stub",
+            id=self.tool_id,
             directory=Path(),
             name="Stub",
             version="1",
@@ -78,7 +92,9 @@ class RunCrawlTests(unittest.TestCase):
         matches, extra, difference = self.crawl("print('[]')\n")
         self.assertEqual((matches, extra, difference), (True, [], None))
 
-    def test_a_crawl_that_exits_with_an_error_is_recorded_as_not_working_with_what_it_fetched(self) -> None:
+    def test_a_crawl_that_exits_with_an_error_is_recorded_as_not_working_with_what_it_fetched(
+        self,
+    ) -> None:
         # The program fetches a decoy page of the generated site, then exits with status 3.
         code = (
             "import sys, urllib.request\n"
@@ -90,7 +106,9 @@ class RunCrawlTests(unittest.TestCase):
         self.assertEqual(extra, ["/level-3/page-1.html"])
         self.assertIn("exited with status 3", difference or "")
 
-    def test_a_crawl_that_exits_cleanly_but_writes_no_output_file_is_recorded_as_not_working(self) -> None:
+    def test_a_crawl_that_exits_cleanly_but_writes_no_output_file_is_recorded_as_not_working(
+        self,
+    ) -> None:
         matches, _, difference = self.crawl("pass\n", output_file="records.json")
         self.assertFalse(matches)
         self.assertIn("wrote no records.json", difference or "")

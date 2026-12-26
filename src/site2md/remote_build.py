@@ -6,14 +6,15 @@ import json
 import os
 import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit
 
 import soupsieve
 from bs4 import BeautifulSoup, Tag
 
+from site2md._output import stage_output
 from site2md._types import RemoteBuildStage, RemoteMode, TraversalControl
 from site2md.converter import convert_remote_page_to_markdown
 from site2md.downloader import (
@@ -26,8 +27,10 @@ from site2md.downloader import (
     check_not_intermediate_page,
     fetch_remote,
     fetch_robots_policy,
+    normalize_url,
     url_origin,
 )
+from site2md.html import HtmlPage
 
 DEFAULT_MAX_PAGES = 50
 DEFAULT_MAX_DEPTH = 3
@@ -37,7 +40,7 @@ _BYTES_PER_MIB = 1024 * 1024
 
 @dataclass(frozen=True)
 class RemoteBuildRequest:
-    """All caller-supplied information needed to build one remote document."""
+    """Specify the input, destination and options for one remote build."""
 
     entry_url: str
     destination: Path
@@ -56,7 +59,7 @@ class RemoteBuildRequest:
 
 @dataclass(frozen=True)
 class RemoteBuildSummary:
-    """Observable outcome of a completed remote build."""
+    """Report the document and retrieval outcomes of a completed remote build."""
 
     fetched: int
     skipped: int
@@ -78,16 +81,21 @@ class RemoteBuildError(RuntimeError):
         stage: RemoteBuildStage,
         retained_workspace: Path | None = None,
     ) -> None:
+        """Identify the failed stage and any workspace kept for diagnosis.
+
+        Args:
+            message: Reason for the failure.
+            stage: Operation that failed.
+            retained_workspace: Workspace still on disk, if any.
+        """
         super().__init__(message)
         self.stage = stage
         self.retained_workspace = retained_workspace
 
 
-
-
 @dataclass(frozen=True)
 class _RemoteLimits:
-    """Validated effective limits for one remote build."""
+    """Store the effective budgets for one validated request."""
 
     max_page_size_mib: int
     max_pages: int
@@ -96,13 +104,17 @@ class _RemoteLimits:
 
     @property
     def max_total_bytes(self) -> int:
-        """Return the aggregate content budget in bytes."""
+        """Convert the aggregate content limit from mebibytes.
+
+        Returns:
+            int: Total body bytes allowed across the traversal.
+        """
         return self.max_total_size_mib * _BYTES_PER_MIB
 
 
 @dataclass
 class _TraversalState:
-    """Mutable state for one bounded follow or site traversal."""
+    """Track requests, page counts and output fragments during traversal."""
 
     request: RemoteBuildRequest
     entry_page: RemotePage
@@ -132,8 +144,20 @@ def _traverse_children(
     entry_fragment: bytes,
     limits: _RemoteLimits,
 ) -> _TraversalState:
-    """Run one bounded traversal and return its ordered document state."""
-    source_identity = _normalize_url(entry_page.source_url)
+    """Visit eligible children within the traversal budgets.
+
+    Args:
+        request: Mode and options for this build.
+        entry_page: Starting page after redirects.
+        workspace: Folder for fetched pages and Markdown fragments.
+        index_pages: Debugging entries updated as pages are processed.
+        entry_fragment: Converted Markdown of the starting page.
+        limits: Validated size, page and depth budgets.
+
+    Returns:
+        _TraversalState: Ordered document fragments, request counts and diagnostics.
+    """
+    source_identity = normalize_url(entry_page.source_url)
     state = _TraversalState(
         request=request,
         entry_page=entry_page,
@@ -156,7 +180,7 @@ def _traverse_children(
     if request.mode == "follow":
         targets = _select_follow_targets(entry_page, request.follow_selectors)
     else:
-        targets = _discover_site_targets(entry_page, request.include_query)
+        targets = _discover_site_targets(entry_page, include_query=request.include_query)
     _admit_targets(state, targets, 1)
     if not state.pending:
         return state
@@ -179,10 +203,16 @@ def _traverse_children(
 
 def _admit_targets(
     state: _TraversalState,
-    targets: list[str],
+    targets: Sequence[str],
     depth: int,
 ) -> None:
-    """Admit unique targets without exceeding page or depth budgets."""
+    """Admit unique targets without exceeding page or depth budgets.
+
+    Args:
+        state: Traversal state shared by the entry page and its children.
+        targets: Candidate URLs in discovery order.
+        depth: Distance in links from the entry page.
+    """
     if state.page_limit_reached:
         return
     for target in targets:
@@ -207,7 +237,18 @@ def _process_child(
     depth: int,
     request_policy: TraversalRequestPolicy,
 ) -> TraversalControl:
-    """Fetch one admitted child and route its observable outcome."""
+    """Fetch an admitted child and record the result.
+
+    Args:
+        state: Traversal state shared by the entry page and its children.
+        index: One-based position in the traversal queue.
+        target: Requested child URL before any redirects.
+        depth: Distance in links from the entry page.
+        request_policy: Origin checks and request pacing for this traversal.
+
+    Returns:
+        TraversalControl: Whether to proceed to the next child or stop traversal.
+    """
     index_entry: dict[str, object] = {
         "requested_url": target,
         "status": "pending",
@@ -268,11 +309,24 @@ def _handle_child_fetch_error(
     state: _TraversalState,
     index: int,
     target: str,
-    index_entry: dict[str, object],
+    index_entry: MutableMapping[str, object],
     child_path: Path,
     error: RemoteFetchError,
 ) -> TraversalControl:
-    """Classify one expected child retrieval outcome and update diagnostics."""
+    """Distinguish a skipped child from a failed fetch and update diagnostics.
+
+    Args:
+        state: Traversal state shared by the entry page and its children.
+        index: One-based position in the traversal queue.
+        target: Requested child URL before any redirects.
+        index_entry: Debugging entry for this request.
+        child_path: Workspace path that may contain a partial response.
+        error: Reason the child could not be fetched.
+
+    Returns:
+        TraversalControl: A stop signal when the aggregate budget is exhausted, otherwise
+            continue.
+    """
     state.total_received += error.bytes_received
     _record_fetch_failure(index_entry, child_path, error)
     if error.policy_rejection is not None:
@@ -315,20 +369,31 @@ def _process_fetched_child(
     index: int,
     target: str,
     depth: int,
-    index_entry: dict[str, object],
+    index_entry: MutableMapping[str, object],
     child: RemotePage,
 ) -> TraversalControl:
-    """Deduplicate, discover from, and convert one fetched child page."""
+    """Check a child's final URL, discover links and append converted Markdown.
+
+    Args:
+        state: Traversal state shared by the entry page and its children.
+        index: One-based position in the traversal queue.
+        target: Requested child URL before any redirects.
+        depth: Distance in links from the entry page.
+        index_entry: Debugging entry for this request.
+        child: Final page and response details.
+
+    Returns:
+        TraversalControl: A continuation signal even when the child is skipped or conversion
+            fails.
+    """
     index_entry["source_url"] = child.source_url
     index_entry["body_bytes"] = child.body_bytes
     index_entry["stored_bytes"] = len(child.content)
     index_entry["status"] = "fetched"
-    final_url = _normalize_url(child.source_url)
+    final_url = normalize_url(child.source_url)
     if url_origin(final_url) != url_origin(state.entry_page.source_url):
         state.skipped += 1
-        state.warnings.append(
-            f"Child redirect left the traversal origin: {child.source_url}."
-        )
+        state.warnings.append(f"Child redirect left the traversal origin: {child.source_url}.")
         index_entry["status"] = "skipped"
         index_entry["detail"] = "final URL left the traversal origin"
         _write_debugging_index(state.workspace, state.index_pages)
@@ -345,7 +410,7 @@ def _process_fetched_child(
     if state.request.mode == "site":
         _admit_targets(
             state,
-            _discover_site_targets(child, state.request.include_query),
+            _discover_site_targets(child, include_query=state.request.include_query),
             depth + 1,
         )
     try:
@@ -370,13 +435,26 @@ def _process_fetched_child(
 
 
 def _add_reached_limit(state: _TraversalState, limit: str) -> None:
-    """Record one reached traversal limit without duplicate diagnostics."""
+    """Record one reached traversal limit without duplicate diagnostics.
+
+    Args:
+        state: Traversal state shared by the entry page and its children.
+        limit: Readable name and value of the exhausted budget.
+    """
     if limit not in state.reached_limits:
         state.reached_limits.append(limit)
 
 
 def _remote_build_failure(error: BaseException) -> RemoteBuildError:
-    """Normalize every post-workspace failure for cleanup and CLI reporting."""
+    """Prepare a failure for cleanup and CLI reporting.
+
+    Args:
+        error: Exception raised after the workspace was created.
+
+    Returns:
+        RemoteBuildError: The existing failure or one identifying an interruption or unexpected
+            error.
+    """
     if isinstance(error, RemoteBuildError):
         return error
     if isinstance(error, KeyboardInterrupt):
@@ -388,7 +466,17 @@ def _remote_build_failure(error: BaseException) -> RemoteBuildError:
 
 
 def _validate_request(request: RemoteBuildRequest) -> _RemoteLimits:
-    """Validate remote-mode options before storage or network access."""
+    """Validate remote-mode options before storage or network access.
+
+    Args:
+        request: Remote build options supplied by the caller.
+
+    Returns:
+        _RemoteLimits: Effective limits after applying defaults for the selected mode.
+
+    Raises:
+        RemoteBuildError: If the URL, options or budgets are invalid.
+    """
     parsed_url = urlsplit(request.entry_url)
     if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
         raise RemoteBuildError(
@@ -419,7 +507,8 @@ def _validate_request(request: RemoteBuildRequest) -> _RemoteLimits:
     # A typo would otherwise start a new profile, and the page would be read as a stranger.
     if request.browser_profile is not None and not request.browser_profile.is_dir():
         raise RemoteBuildError(
-            f"Browser profile folder '{request.browser_profile}' does not exist or is not a folder.",
+            f"Browser profile folder '{request.browser_profile}' "
+            "does not exist or is not a folder.",
             stage="validation",
         )
     if request.mode != "follow" and request.follow_selectors:
@@ -471,13 +560,8 @@ def _validate_request(request: RemoteBuildRequest) -> _RemoteLimits:
             "--max-depth must be a positive integer.",
             stage="validation",
         )
-    max_total_size_mib = (
-        request.max_total_size_mib or DEFAULT_MAX_TOTAL_SIZE_MIB
-    )
-    if (
-        request.max_total_size_mib is not None
-        and request.max_total_size_mib <= 0
-    ):
+    max_total_size_mib = request.max_total_size_mib or DEFAULT_MAX_TOTAL_SIZE_MIB
+    if request.max_total_size_mib is not None and request.max_total_size_mib <= 0:
         raise RemoteBuildError(
             "--max-total-size-mib must be a positive integer.",
             stage="validation",
@@ -490,8 +574,19 @@ def _validate_request(request: RemoteBuildRequest) -> _RemoteLimits:
     )
 
 
-def _select_follow_targets(page: RemotePage, selectors: tuple[str, ...]) -> list[str]:
-    """Select unique eligible anchors in entry-document order."""
+def _select_follow_targets(page: RemotePage, selectors: Sequence[str]) -> list[str]:
+    """Select anchors matching the follow selectors.
+
+    Args:
+        page: Entry page to search.
+        selectors: CSS selectors for eligible anchors.
+
+    Returns:
+        list[str]: Distinct same-origin destinations in document order.
+
+    Raises:
+        RemoteBuildError: If a selector is invalid or no eligible link matches.
+    """
     try:
         compiled = tuple(soupsieve.compile(selector) for selector in selectors)
     except soupsieve.SelectorSyntaxError as error:
@@ -501,6 +596,15 @@ def _select_follow_targets(page: RemotePage, selectors: tuple[str, ...]) -> list
         ) from error
 
     def selected(anchor: Tag, _target: str) -> bool:
+        """Check an anchor against the compiled selectors.
+
+        Args:
+            anchor: Candidate link element.
+            _target: Resolved URL, unused because selectors apply to the element.
+
+        Returns:
+            bool: True if at least one selector matches.
+        """
         return any(selector.match(anchor) for selector in compiled)
 
     targets = _ordered_anchor_targets(page, selected)
@@ -513,9 +617,27 @@ def _select_follow_targets(page: RemotePage, selectors: tuple[str, ...]) -> list
     return targets
 
 
-def _discover_site_targets(page: RemotePage, include_query: bool) -> list[str]:
-    """Discover unique eligible site targets in source-document order."""
+def _discover_site_targets(page: RemotePage, *, include_query: bool) -> list[str]:
+    """Discover same-origin links eligible for site traversal.
+
+    Args:
+        page: Fetched page to inspect.
+        include_query: Allow targets containing a query string.
+
+    Returns:
+        list[str]: Distinct targets in document order, excluding nofollow links.
+    """
+
     def discoverable(anchor: Tag, target: str) -> bool:
+        """Apply the nofollow and query-string rules.
+
+        Args:
+            anchor: Element supplying the link relation.
+            target: Resolved URL to inspect for a query.
+
+        Returns:
+            bool: True when site traversal can follow this link.
+        """
         rel = anchor.get("rel")
         rel_values = rel if isinstance(rel, list) else str(rel or "").split()
         if any(str(value).lower() == "nofollow" for value in rel_values):
@@ -529,28 +651,32 @@ def _ordered_anchor_targets(
     page: RemotePage,
     include: Callable[[Tag, str], bool],
 ) -> list[str]:
-    """Resolve and filter unique same-origin anchors in document order."""
+    """Resolve anchor destinations and apply the selected traversal policy.
+
+    Args:
+        page: Source page that determines the base and origin.
+        include: Predicate accepting the element and resolved URL.
+
+    Returns:
+        list[str]: Unique same-origin URLs in document order, excluding the source page.
+    """
     soup = BeautifulSoup(
         page.content,
         "html.parser",
         from_encoding=page.encoding,
     )
-    base_url = page.source_url
-    base_tag = soup.find("base", href=True)
-    if isinstance(base_tag, Tag):
-        base_href = base_tag.get("href")
-        if isinstance(base_href, str):
-            base_url = urljoin(page.source_url, base_href)
+    # Traversal resolves even fragment-only links when the base names a different page.
+    base_url = HtmlPage(page.source_url, soup).base_url
 
     targets: list[str] = []
-    seen: set[str] = {_normalize_url(page.source_url)}
+    seen: set[str] = {normalize_url(page.source_url)}
     source_origin = url_origin(page.source_url)
     for anchor in soup.find_all("a", href=True):
         href = anchor.get("href")
         if not isinstance(href, str) or not href:
             continue
         try:
-            target = _normalize_url(urljoin(base_url, href))
+            target = normalize_url(urljoin(base_url, href))
         except ValueError:
             continue
         if url_origin(target) != source_origin or not include(anchor, target):
@@ -562,64 +688,35 @@ def _ordered_anchor_targets(
     return targets
 
 
-def _normalize_url(url: str) -> str:
-    """Return deterministic HTTP(S) fetch identity for one URL."""
-    parsed = urlsplit(url)
-    scheme = parsed.scheme.lower()
-    if scheme not in {"http", "https"} or parsed.hostname is None:
-        raise ValueError("URL is not HTTP(S)")
-    if parsed.username is not None or parsed.password is not None:
-        raise ValueError("authenticated URLs are not supported")
-    port = parsed.port
-    host = parsed.hostname.lower()
-    display_host = f"[{host}]" if ":" in host else host
-    if port is not None and not (
-        (scheme == "http" and port == 80) or (scheme == "https" and port == 443)
-    ):
-        display_host = f"{display_host}:{port}"
-    return urlunsplit((scheme, display_host, parsed.path or "/", parsed.query, ""))
-
-
 def _source_section_bytes(markdown: str) -> bytes:
-    """Return one page's Markdown and its separator as the bytes that a text-mode write stores."""
+    """Encode one page with the separator used in merged documents.
+
+    Args:
+        markdown: Converted page with source attribution.
+
+    Returns:
+        bytes: UTF-8 Markdown and a horizontal rule with native line endings.
+    """
     # Encoded here, not by write_text, so that the document is assembled without reading files back.
     return f"{markdown}\n\n---\n\n".replace("\n", os.linesep).encode("utf-8")
 
 
-def _stage_destination(document: bytes, destination: Path) -> Path:
-    """Write a complete destination-side temporary file without replacing output."""
-    temporary_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=destination.parent,
-            prefix=f".{destination.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary_file:
-            temporary_path = Path(temporary_file.name)
-            temporary_file.write(document)
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        return temporary_path
-    except Exception:
-        if temporary_path is not None:
-            try:
-                temporary_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-        raise
-
-
 def _write_debugging_index(
     workspace: Path,
-    pages: list[dict[str, object]],
+    pages: Sequence[Mapping[str, object]],
 ) -> None:
-    """Atomically write the human-readable, explicitly unstable workspace index."""
+    """Atomically write the human-readable, explicitly unstable workspace index.
+
+    Args:
+        workspace: Folder containing downloaded pages and converted fragments.
+        pages: Request history in traversal order.
+
+    Raises:
+        OSError: If writing or replacing the index fails.
+    """
     payload = {
         "notice": (
-            "Human-readable debugging artifact; this format has no compatibility "
-            "guarantees."
+            "Human-readable debugging artifact; this format has no compatibility guarantees."
         ),
         "pages": pages,
     }
@@ -634,9 +731,7 @@ def _write_debugging_index(
             delete=False,
         ) as temporary_file:
             temporary_path = Path(temporary_file.name)
-            temporary_file.write(
-                json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-            )
+            temporary_file.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
             # No fsync: the index is throwaway debugging data, so durability isn't worth the cost.
             temporary_file.flush()
         temporary_path.replace(workspace / "index.json")
@@ -650,11 +745,17 @@ def _write_debugging_index(
 
 
 def _record_fetch_failure(
-    index_entry: dict[str, object],
+    index_entry: MutableMapping[str, object],
     content_path: Path,
     error: RemoteFetchError,
 ) -> None:
-    """Record a completed retrieval failure and any retained partial data."""
+    """Record a completed retrieval failure and any retained partial data.
+
+    Args:
+        index_entry: Debugging entry for this request.
+        content_path: Workspace file containing any saved data.
+        error: Failure with the number of bytes received.
+    """
     index_entry["body_bytes"] = error.bytes_received
     index_entry["stored_bytes"] = _stored_bytes(content_path)
     index_entry["status"] = "failed"
@@ -662,11 +763,17 @@ def _record_fetch_failure(
 
 
 def _record_fatal_fetch(
-    index_entry: dict[str, object],
+    index_entry: MutableMapping[str, object],
     content_path: Path,
     error: BaseException,
 ) -> None:
-    """Record interruption or unexpected retrieval failure before propagation."""
+    """Record interruption or unexpected retrieval failure before propagation.
+
+    Args:
+        index_entry: Debugging entry for this request.
+        content_path: Workspace file containing any saved data.
+        error: Interruption or unexpected exception.
+    """
     index_entry["stored_bytes"] = _stored_bytes(content_path)
     if isinstance(error, KeyboardInterrupt):
         index_entry["status"] = "interrupted"
@@ -677,7 +784,14 @@ def _record_fatal_fetch(
 
 
 def _stored_bytes(content_path: Path) -> int:
-    """Return retained artifact size without obscuring its primary failure."""
+    """Measure a retained file without obscuring a fetch failure.
+
+    Args:
+        content_path: Path of the complete or partial response.
+
+    Returns:
+        int: The stored byte count, or zero when the file cannot be inspected.
+    """
     try:
         return content_path.stat().st_size
     except OSError:
@@ -685,13 +799,22 @@ def _stored_bytes(content_path: Path) -> int:
 
 
 def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
-    """Build one remote document and atomically replace its destination."""
+    """Build one remote document and atomically replace its destination.
+
+    Args:
+        request: Entry URL, destination, traversal options and limits.
+
+    Returns:
+        RemoteBuildSummary: Published document bytes, page counts, warnings, reached limits and
+            any retained workspace.
+
+    Raises:
+        RemoteBuildError: If validation, fetching, conversion, cleanup or publication fails.
+        OSError: If the temporary workspace cannot be created.
+    """
     limits = _validate_request(request)
-    max_total_bytes = (
-        limits.max_total_bytes if request.mode in {"follow", "site"} else None
-    )
+    max_total_bytes = limits.max_total_bytes if request.mode in {"follow", "site"} else None
     workspace = Path(tempfile.mkdtemp(prefix="site2md_remote_"))
-    staged_destination: Path | None = None
     entry_path = workspace / "page.html"
     index_pages: list[dict[str, object]] = [
         {
@@ -723,10 +846,10 @@ def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
                     max_body_bytes=max_total_bytes,
                     content_path=entry_path,
                 )
-            # Here the two ways of getting a page meet, and the requested and the final URL are both known.
+            # Both retrieval modes now have the requested and final URLs.
             check_not_intermediate_page(request.entry_url, page)
         except InvalidSelectorError as error:
-            # The selector is the caller's input, as an invalid follow selector is, and no page was asked for.
+            # Invalid selectors fail validation before any page request.
             index_pages[0].update(status="invalid", detail=str(error))
             _write_debugging_index(workspace, index_pages)
             raise RemoteBuildError(str(error), stage="validation") from error
@@ -785,22 +908,16 @@ def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
         (workspace / "document.md").write_bytes(document)
 
         try:
-            staged_destination = _stage_destination(document, request.destination)
+            with stage_output(request.destination, document) as staged_destination:
+                if not request.keep_temp:
+                    try:
+                        shutil.rmtree(workspace)
+                    except OSError as error:
+                        message = f"Could not remove temporary workspace: {error}"
+                        raise RemoteBuildError(message, stage="cleanup") from error
+                os.replace(staged_destination, request.destination)
         except OSError as error:
             raise RemoteBuildError(str(error), stage="destination") from error
-
-        if not request.keep_temp:
-            try:
-                shutil.rmtree(workspace)
-            except OSError as error:
-                message = f"Could not remove temporary workspace: {error}"
-                raise RemoteBuildError(message, stage="cleanup") from error
-
-        try:
-            os.replace(staged_destination, request.destination)
-        except OSError as error:
-            raise RemoteBuildError(str(error), stage="destination") from error
-        staged_destination = None
 
         return RemoteBuildSummary(
             fetched=fetched,
@@ -813,17 +930,14 @@ def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
         )
     except BaseException as error:
         failure = _remote_build_failure(error)
-        if request.keep_temp or (
-            workspace.exists() and failure.stage == "cleanup"
-        ):
+        if request.keep_temp or (workspace.exists() and failure.stage == "cleanup"):
             failure.retained_workspace = workspace
         elif workspace.exists():
             try:
                 shutil.rmtree(workspace)
             except OSError as cleanup_error:
                 message = (
-                    f"{failure} Additionally, could not remove temporary workspace: "
-                    f"{cleanup_error}"
+                    f"{failure} Additionally, could not remove temporary workspace: {cleanup_error}"
                 )
                 failure = RemoteBuildError(
                     message,
@@ -833,9 +947,3 @@ def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
         if failure is error:
             raise
         raise failure from error
-    finally:
-        if staged_destination is not None:
-            try:
-                staged_destination.unlink(missing_ok=True)
-            except OSError:
-                pass

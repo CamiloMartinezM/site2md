@@ -1,8 +1,10 @@
-"""Custom types shared by site2md's modules."""
+"""Define types shared across site2md modules."""
 
 from __future__ import annotations
 
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, TypeVar
+
+HtmlResult = TypeVar("HtmlResult")
 
 RemoteMode = Literal["page", "follow", "site"]
 
@@ -18,11 +20,11 @@ RemoteBuildStage = Literal[
 
 TraversalControl = Literal["continue", "stop"]
 
-# A message of the DevTools protocol. The browser defines its shape, not site2md, and it varies by method.
+# The browser defines a different message shape for each DevTools method.
 DevToolsMessage = dict[str, Any]
 
 
 class PositionedMarkoNode(Protocol):
-    """Internal typing view of Marko's source-mapped nodes."""
+    """Describe a Marko node with source coordinates."""
 
     source_span: tuple[int, int]

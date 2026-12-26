@@ -1,4 +1,4 @@
-"""Installed-command tests for lists whose items hold paragraphs."""
+"""Test conversion of lists with paragraphs inside their items."""
 
 from __future__ import annotations
 
@@ -208,7 +208,11 @@ class LooseListTests(InstalledCliTestCase):
     """Convert pages that hold lists through the installed command."""
 
     def build_local(self, page: str) -> str:
-        """Build a folder with one page, and return the Markdown that it writes."""
+        """Build a local folder containing one HTML page.
+
+        Returns:
+            str: The Markdown written by the installed command.
+        """
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "pages"
             root.mkdir()
@@ -221,7 +225,11 @@ class LooseListTests(InstalledCliTestCase):
             return output.read_text(encoding="utf-8")
 
     def build_remote(self, page: str) -> tuple[str, str]:
-        """Build one remote page, and return its source URL and the Markdown that it writes."""
+        """Build a single HTML page on the loopback server.
+
+        Returns:
+            tuple[str, str]: The source URL and generated Markdown.
+        """
         routes = {"/page": (200, {"Content-Type": "text/html; charset=utf-8"}, page.encode())}
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "out.md"
@@ -240,7 +248,9 @@ class LooseListTests(InstalledCliTestCase):
         local_markdown = self.build_local(page)
         source, remote_markdown = self.build_remote(page)
 
-        self.assertEqual(local_markdown, f"\n\n<!-- Source: index.html -->\n\n{markdown}\n\n---\n\n")
+        self.assertEqual(
+            local_markdown, f"\n\n<!-- Source: index.html -->\n\n{markdown}\n\n---\n\n"
+        )
         self.assertEqual(remote_markdown, f"\n\n<!-- Source: {source} -->\n\n{markdown}\n\n---\n\n")
 
     def test_local_build_separates_the_items_of_a_list_of_paragraphs(self) -> None:

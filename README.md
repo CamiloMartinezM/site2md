@@ -4,7 +4,7 @@
 
 ![Tests](./docs/tests.svg)
 ![Coverage](./docs/coverage.svg)
-![Version](https://img.shields.io/badge/version-0.7.0-blue.svg)
+![Version](https://img.shields.io/badge/version-0.8.0-blue.svg)
 ![Python](https://img.shields.io/badge/python-3.10+-brightgreen.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 
@@ -30,7 +30,7 @@
 
 ### Standalone Executable (Windows/Linux) 🚀
 
-The executable starts faster than a Python environment and needs neither Python nor pip. It is a second download next to the package, which stays the default install. Download the archive for your system from the [latest release](https://github.com/CamiloMartinezM/site2md/releases/latest). `<version>` below is the release's version, such as `0.7.0`.
+The executable starts faster than a Python environment and needs neither Python nor pip. It is a second download next to the package, which stays the default install. Download the archive for your system from the [latest release](https://github.com/CamiloMartinezM/site2md/releases/latest). `<version>` below is the release's version, such as `0.8.0`.
 
 - `site2md-<version>-windows-x86_64.zip` for Windows.
 - `site2md-<version>-linux-x86_64.tar.gz` for Linux, built on Ubuntu 22.04, so it needs glibc 2.35 or newer.
@@ -79,12 +79,20 @@ cd site2md
 pip install .
 ```
 
-### Development Install 🏗 ️
+### Development install
+
+For an editable install of the package alone, run `python -m pip install -e .`. To check the entire repository, use Python 3.14 in an activated virtual environment and install the [development dependencies](requirements-dev.txt). These include the tools used by the benchmark scripts and executable build.
 
 ```bash
-# Install with editable mode
-pip install -e .
+python -m pip install -e . -r requirements-dev.txt
+ruff check .
+ruff format --check .
+mypy .
+pyright
+python -m unittest discover -s tests
 ```
+
+In VS Code, run **Python: Select Interpreter** and choose that environment. Set **Python › Analysis: Diagnostic Mode** and **Mypy Type Checker: Reporting Scope** to `workspace` to see diagnostics for unopened files. See the [coding standards](CODING_STANDARDS.md) for the full checklist.
 
 ---
 
@@ -108,6 +116,7 @@ Remote conversion processes the HTML returned by the server. It doesn't run Java
 - **Markdownify Integration** - High-quality HTML-to-Markdown conversion.
 - **Concatenation** - Merges local HTML files into one document with page separators.
 - **Structured Extraction** - Runs an explicitly selected plug-in parser, called an Extractor, over converted Markdown and emits schema-validated, deterministic JSON with source provenance.
+- **[HTML extraction in Python](#extract-from-html-in-python)** - Read attributes and links directly from the original page, before Markdown conversion.
 - **Progress Tracking** - Beautiful CLI with rich progress bars and status updates.
 - **Zero bloat** - No heavy browser engines required (unlike PDF converters). `--browser` uses a Chrome, Edge or Chromium that you already have, and site2md never installs or downloads one.
 
@@ -357,6 +366,52 @@ Without `--extract-output`, the result goes to standard output. `--extract-outpu
 
 Extraction is synchronous and whole-document based. It adds no Markdown size limit; memory use grows with the input document and extraction result.
 
+### Extract from HTML in Python
+
+Use the installed Python package when a page stores information in HTML attributes, such as a product ID. Pass a function to `extract_html` to read the original [Beautiful Soup](https://www.crummy.com/software/BeautifulSoup/bs4/doc/) tree and return your own Python values.
+
+```python
+from site2md.html import HtmlPage, extract_html
+
+
+def products(page: HtmlPage) -> list[tuple[str, str | None]]:
+    """Keep each product ID paired with its own destination."""
+    return [(str(link["data-id"]), url) for link, url in page.links("a[data-id]")]
+
+
+items = extract_html("https://example.com/catalog", products, max_bytes=5 * 1024**2)
+```
+
+`page.links()` yields each matching element and its resolved URL in document order. It keeps duplicates and pairs a missing or unusable `href` with `None`. Both `links()` and `first_url()` default to the CSS selector `a[href]`. For example, `page.first_url("a[rel=next]")` finds the first usable pagination link.
+
+Use `within` to search just one section of the page. This keeps a product's name paired with its own manual, even when some products have no manual.
+
+```python
+import re
+
+from site2md.html import HtmlPage
+
+PDF = re.compile(r"https://example\.com/manuals/[^?#]+\.pdf")
+
+
+def manuals(page: HtmlPage) -> list[tuple[str, str | None]]:
+    """Find the first matching PDF in each named product card."""
+    results = []
+    for card in page.soup.select("article.product"):
+        name = page.text("h2", within=card)
+        if name:
+            results.append((name, page.first_url(within=card, matching=PDF)))
+    return results
+```
+
+`text()` collapses whitespace in the first matching element, returning `""` for a blank element and `None` for a missing one. `first_url()` returns `None` if no usable link matches. The optional compiled regular expression must match the entire resolved URL.
+
+`page.url` holds the source URL. `page.resolve_url` uses the first HTML base, drops fragments and returns `None` for missing or unusable links. These helpers never follow links. Check the destination before requesting it, since a page can link to another host.
+
+`extract_html` makes one direct HTTP(S) request in memory. It requires a nonempty HTTP 200 HTML or XHTML response and rejects redirects. The default `timeout=(30, 30)` gives the connect and read limits in seconds. The 25 MiB default applies to both transferred and expanded HTML. An invalid URL or limit raises `ValueError`, a failed fetch raises `site2md.html.RemoteFetchError`, and exceptions from your function propagate unchanged.
+
+This [Python interface](docs/adr/0007-extract-from-html-before-conversion.md) runs independently of the Markdown plug-ins. It writes no files and needs no provider manifest.
+
 ### Private Extractors
 
 To keep a local Extractor out of normal Git commits, create its standalone provider project in `src/site2md/extractors/private/`. Git ignores the entire directory, so normal commits and fresh clones do not include its contents.
@@ -448,7 +503,7 @@ site2md against the tools you might pick instead. Every tool extracts the same 2
 
 ## 📚 Documentation
 
-The tool is self-documenting via the CLI. Release-specific behavior and limits are recorded in the [0.7.0](docs/release-0.7.0.md), [0.6.0](docs/release-0.6.0.md), [0.5.0](docs/release-0.5.0.md) and [0.4.0](docs/release-0.4.0.md) release notes and the [0.4.1](docs/release-0.4.1.md), [0.4.2](docs/release-0.4.2.md), [0.4.3](docs/release-0.4.3.md), [0.4.4](docs/release-0.4.4.md), [0.4.5](docs/release-0.4.5.md) and [0.4.6](docs/release-0.4.6.md) patch notes.
+The tool is self-documenting via the CLI. Release-specific behavior and limits are recorded in the [0.8.0](docs/release-0.8.0.md), [0.7.0](docs/release-0.7.0.md), [0.6.0](docs/release-0.6.0.md), [0.5.0](docs/release-0.5.0.md) and [0.4.0](docs/release-0.4.0.md) release notes and the [0.4.1](docs/release-0.4.1.md), [0.4.2](docs/release-0.4.2.md), [0.4.3](docs/release-0.4.3.md), [0.4.4](docs/release-0.4.4.md), [0.4.5](docs/release-0.4.5.md) and [0.4.6](docs/release-0.4.6.md) patch notes.
 
 ```bash
 site2md --help

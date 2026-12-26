@@ -1,16 +1,17 @@
-"""Opt-in live drift check for the built-in countries Extractor."""
+"""Check the countries Extractor against the live training page only when explicitly enabled."""
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
+import tempfile
 import unittest
 import urllib.request
+from pathlib import Path
 from urllib.robotparser import RobotFileParser
 
 from site2md.converter import convert_remote_page_to_markdown
-from site2md.downloader import USER_AGENT, fetch_remote
+from site2md.downloader import ROBOTS_MAX_BYTES, USER_AGENT, fetch_remote
 from site2md.extraction import extract
 
 EXTRACTOR_ID = "site2md.scrapethissite.countries"
@@ -31,19 +32,18 @@ class CountriesLiveTests(unittest.TestCase):
             headers={"User-Agent": USER_AGENT},
         )
         with urllib.request.urlopen(robots_request, timeout=30) as response:
-            robots = response.read().decode("utf-8")
+            robots = response.read(ROBOTS_MAX_BYTES + 1)
+        self.assertLessEqual(len(robots), ROBOTS_MAX_BYTES)
         policy = RobotFileParser(ROBOTS_URL)
-        policy.parse(robots.splitlines())
+        policy.parse(robots.decode("utf-8").splitlines())
         self.assertTrue(
             policy.can_fetch(USER_AGENT, PAGE_URL),
             "the current robots policy does not permit the live page check",
         )
 
-        page = fetch_remote(PAGE_URL)
-        try:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            page = fetch_remote(PAGE_URL, content_path=Path(temp_dir) / "page.html")
             markdown = convert_remote_page_to_markdown(page)
-        finally:
-            shutil.rmtree(page.content_path.parent)
         payload = json.loads(extract(markdown, EXTRACTOR_ID).to_json())
         records = [record["value"] for record in payload["records"]]
 

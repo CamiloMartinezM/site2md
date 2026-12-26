@@ -1,4 +1,4 @@
-"""Tests for the local server that hosts the benchmark's fixtures."""
+"""Test the local HTTP server that hosts benchmark fixtures."""
 
 from __future__ import annotations
 
@@ -7,6 +7,9 @@ import urllib.error
 import urllib.request
 
 from benchmarks.server import FixtureServer
+from site2md.downloader import USER_AGENT
+
+MAX_FIXTURE_BYTES = 64 * 1024
 
 
 class FixtureServerTests(unittest.TestCase):
@@ -16,7 +19,10 @@ class FixtureServerTests(unittest.TestCase):
         with FixtureServer({"/pages/simple/": "<h1>Fran\u00e7ais</h1>".encode()}) as server:
             self.assertTrue(server.origin.startswith("http://127.0.0.1:"))
             status, content_type, body = _get(server.origin + "/pages/simple/")
-        self.assertEqual((status, content_type, body), (200, "text/html; charset=utf-8", "<h1>Fran\u00e7ais</h1>"))
+        self.assertEqual(
+            (status, content_type, body),
+            (200, "text/html; charset=utf-8", "<h1>Fran\u00e7ais</h1>"),
+        )
 
     def test_an_unknown_path_is_not_found(self) -> None:
         with FixtureServer({}) as server:
@@ -38,7 +44,7 @@ class FixtureServerTests(unittest.TestCase):
         self.assertEqual(times, sorted(times))
 
     def test_requests_in_quick_succession_get_different_times(self) -> None:
-        # time.monotonic() ticks every 15.6 ms on Windows under Python 3.12, so quick requests would share a time.
+        # On Windows, Python 3.12's 15.6 ms monotonic ticks can group several requests together.
         with FixtureServer({"/a": b"a"}) as server:
             for _ in range(30):
                 _get(server.origin + "/a")
@@ -51,12 +57,23 @@ class FixtureServerTests(unittest.TestCase):
 
 
 def _get(url: str) -> tuple[int, str, str]:
-    """Return the status, content type and body of one response."""
+    """Read a response from the local fixture server.
+
+    Returns:
+        tuple[int, str, str]: HTTP status, content type and UTF-8 body, including error responses.
+    """
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            return response.status, response.headers["Content-Type"], response.read().decode("utf-8")
+        with urllib.request.urlopen(request, timeout=10) as response:
+            status, content_type = response.status, response.headers["Content-Type"]
+            body = response.read(MAX_FIXTURE_BYTES + 1)
     except urllib.error.HTTPError as error:
-        return error.code, error.headers["Content-Type"], error.read().decode("utf-8")
+        with error:
+            status, content_type = error.code, error.headers["Content-Type"]
+            body = error.read(MAX_FIXTURE_BYTES + 1)
+    if len(body) > MAX_FIXTURE_BYTES:
+        raise AssertionError(f"Fixture exceeded {MAX_FIXTURE_BYTES} bytes at {url}")
+    return status, content_type, body.decode("utf-8")
 
 
 if __name__ == "__main__":

@@ -13,12 +13,23 @@ from benchmarks.errors import HarnessError
 
 
 def _microseconds(value: JsonValue, where: str) -> float:
-    """Return a number of seconds rounded to microseconds, which is finer than hyperfine measures."""
+    """Round a measured duration to microsecond precision.
+
+    Returns:
+        float: Seconds rounded to six decimal places.
+    """
     return round(expect_number(value, where), 6)
 
 
 def summarize_hyperfine(export: JsonValue) -> TimeResult:
-    """Return the wall-clock timings of hyperfine's export, without its command or platform."""
+    """Read wall-clock measurements from a hyperfine export.
+
+    Returns:
+        TimeResult: Summary statistics and individual run durations in seconds.
+
+    Raises:
+        HarnessError: If the export version is unsupported or a run failed.
+    """
     data = expect_object(export, "hyperfine export")
     if data.get("schema_version") != 2:
         raise HarnessError("hyperfine 2 or later is required: this export has an older format")
@@ -50,9 +61,23 @@ def summarize_hyperfine(export: JsonValue) -> TimeResult:
 def run_hyperfine(
     hyperfine: str, command: str, *, cwd: Path, variables: Mapping[str, str], export: Path
 ) -> TimeResult:
-    """Time a command line with three warmup runs and hyperfine's default number of runs."""
+    """Time a command with hyperfine after three warmup runs.
+
+    Args:
+        hyperfine: Path to the hyperfine executable.
+        command: Complete solution command line.
+        cwd: Working directory for the solution.
+        variables: Environment for hyperfine and its subprocesses.
+        export: Destination for the JSON measurements.
+
+    Returns:
+        TimeResult: The measured durations and wall-clock summary in seconds.
+
+    Raises:
+        HarnessError: If hyperfine fails or reports an unsuccessful run.
+    """
     try:
-        # hyperfine 2 runs commands without a shell unless asked, and the solution chains steps with &&.
+        # Chained steps use &&, so hyperfine 2 needs an explicit shell.
         completed = subprocess.run(
             [hyperfine, "--shell=default", "--warmup", "3", "--export-json", str(export), command],
             cwd=cwd,
@@ -63,7 +88,8 @@ def run_hyperfine(
         raise HarnessError(f"cannot run hyperfine: {error}") from error
     if completed.returncode != 0:
         raise HarnessError(
-            f"hyperfine failed with exit status {completed.returncode}: the solution probably exited "
+            f"hyperfine failed with exit status {completed.returncode}: "
+            "the solution probably exited "
             "with an error, so it does not count as working"
         )
     return summarize_hyperfine(json.loads(export.read_text(encoding="utf-8")))

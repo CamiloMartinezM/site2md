@@ -1,4 +1,4 @@
-"""Main entry point for the site2md CLI."""
+"""Run the site2md command line."""
 
 from __future__ import annotations
 
@@ -12,8 +12,7 @@ from typing import Any, get_args
 
 from site2md._types import RemoteMode
 
-# How a plain command line gives each kind of parameter its value. The keys are the annotations
-# as the commands write them: a parameter with any other annotation is left to cyclopts.
+# Defer to Cyclopts when a parameter annotation has no plain converter.
 _PLAIN_VALUES: dict[str, Callable[[str], object]] = {
     "str": str,
     "str | None": str,
@@ -29,7 +28,14 @@ class _DeferredModule(types.ModuleType):
     """Stand in for a module until an attribute of it is read, and import it then."""
 
     def __getattr__(self, name: str) -> object:
-        # Reached only for names this placeholder lacks, so the module loads on its first real use.
+        """Load the real module on the first access to a missing attribute.
+
+        Args:
+            name: Attribute requested by the caller.
+
+        Returns:
+            object: The requested attribute from the imported module.
+        """
         if sys.modules.get(self.__name__) is self:
             del sys.modules[self.__name__]
         module = importlib.import_module(self.__name__)
@@ -37,14 +43,19 @@ class _DeferredModule(types.ModuleType):
         return getattr(module, name)
 
 
-def _plain_arguments(
-    command: Callable[..., None], tokens: Sequence[str]
-) -> dict[str, Any] | None:
-    """Bind a plain command line to a command's parameters, or return None to leave it to cyclopts.
+def _plain_arguments(command: Callable[..., None], tokens: Sequence[str]) -> dict[str, Any] | None:
+    """Bind a simple command line without importing Cyclopts.
 
     Plain means one positional value, `--name value`, `--flag` and `--no-flag`, with no option
     repeated unless it takes a list. Everything else, such as `--name=value`, `--help`, a missing
     value or one that is not valid, goes to cyclopts, which also words the error messages.
+
+    Args:
+        command: Command whose signature defines the accepted parameters.
+        tokens: Arguments following the command name.
+
+    Returns:
+        dict[str, Any] | None: Bound parameter values, or None to delegate parsing to Cyclopts.
     """
     annotations = command.__annotations__
     positional = command.__code__.co_varnames[: command.__code__.co_argcount]
@@ -85,14 +96,16 @@ def _plain_arguments(
 
 
 def _run_with_cyclopts() -> int:
-    """Run the CLI through cyclopts with POSIX-compatible command-usage exit status."""
+    """Parse and run a command with Cyclopts.
+
+    Returns:
+        int: Zero on success, one for a build usage error or two for an extraction usage error.
+    """
     # Imported here so that a plain build command line never loads cyclopts.
     import cyclopts
 
     app = cyclopts.App(name="site2md")
-    # Import paths, not functions, so that a command loads only the modules it uses. Before cyclopts 4.4.0
-    # a run still imported the other commands. Each `help` repeats its function's docstring summary,
-    # because the command list is drawn without importing the module.
+    # Repeat the docstring summaries so Cyclopts can display help without importing each command.
     app.command(
         "site2md.commands.extract:extract",
         name="extract",
@@ -110,7 +123,8 @@ def _run_with_cyclopts() -> int:
         help_epilogue=(
             "Page mode rejects traversal-only options. Follow mode requires at least "
             "one --follow-selector. Follow mode rejects --max-depth and --include-query. "
-            "Site mode rejects --follow-selector. --browser needs page mode. --wait-for needs --browser. "
+            "Site mode rejects --follow-selector. --browser needs page mode. "
+            "--wait-for needs --browser. "
             "--browser-profile needs --browser and an existing folder. Local input rejects every "
             "remote-only option. --extract-output, --entry-points-only and --values-only require "
             "--extract. Incompatible options and non-positive budgets fail before any "
@@ -127,11 +141,15 @@ def _run_with_cyclopts() -> int:
 
 
 def main() -> int:
-    """Run the CLI with POSIX-compatible command-usage exit status."""
+    """Run the selected command, using the lightweight parser for plain builds.
+
+    Returns:
+        int: The command's exit status, with zero indicating success.
+    """
     # A run builds a few large trees and exits, so collecting often costs time and frees little.
     gc.set_threshold(100_000, 10, 10)
     if "soupsieve" not in sys.modules:
-        # Beautiful Soup imports Soup Sieve, which compiles its grammar for 20 ms; only follow mode uses it.
+        # Defer Soup Sieve grammar compilation until a selector is needed.
         sys.modules["soupsieve"] = _DeferredModule("soupsieve")
     try:
         if sys.argv[1:2] == ["build"]:

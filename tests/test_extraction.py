@@ -1,4 +1,4 @@
-"""Public-interface tests for structured extraction."""
+"""Test structured extraction through the public Python interface."""
 
 from __future__ import annotations
 
@@ -45,10 +45,15 @@ class ObservingExtractor:
     """Capture the converted document through the public provider interface."""
 
     def __init__(self) -> None:
+        """Start with no observed documents."""
         self.documents: list[ConvertedDocument] = []
 
     def extract(self, document: ConvertedDocument) -> Extraction:
-        """Return one schema-valid record with ordered multi-span provenance."""
+        """Record the document and select evidence from multiple nodes.
+
+        Returns:
+            Extraction: One schema-valid record with ordered source spans.
+        """
         self.documents.append(document)
         record_section = next(
             section
@@ -85,11 +90,16 @@ class SpanClaimingExtractor:
         record_spans: tuple[SourceSpan, ...] = (),
         diagnostic_spans: tuple[SourceSpan, ...] = (),
     ) -> None:
+        """Store the source spans to claim for the record and diagnostic."""
         self.record_spans = record_spans
         self.diagnostic_spans = diagnostic_spans
 
     def extract(self, document: ConvertedDocument) -> Extraction:
-        """Claim the configured spans, defaulting the record to the first node."""
+        """Claim the configured provenance, defaulting the record to the first node.
+
+        Returns:
+            Extraction: A record and any warning requested by the fixture.
+        """
         diagnostics: tuple[Diagnostic, ...] = ()
         if self.diagnostic_spans:
             diagnostics = (
@@ -109,8 +119,7 @@ class SpanClaimingExtractor:
                         "population": 1,
                         "area_km2": 2.0,
                     },
-                    provenance=self.record_spans
-                    or (document.sections[0].nodes[0].span,),
+                    provenance=self.record_spans or (document.sections[0].nodes[0].span,),
                 ),
             ),
             diagnostics=diagnostics,
@@ -310,8 +319,7 @@ code
         unknown = next(
             node
             for node in nodes
-            if node.kind == "unknown"
-            and document.source_text(node.span).startswith("> [!NOTE]")
+            if node.kind == "unknown" and document.source_text(node.span).startswith("> [!NOTE]")
         )
         self.assertEqual(
             document.source_text(unknown.span),
@@ -349,9 +357,7 @@ code
         )
         code_block = next(node for node in nodes if node.kind == "code_block")
         self.assertEqual(code_block.attributes["language"], "lang&x")
-        self.assertTrue(
-            all(type(node).__module__ == "site2md.extractors.v1" for node in nodes)
-        )
+        self.assertTrue(all(type(node).__module__ == "site2md.extractors.v1" for node in nodes))
 
         with self.assertRaises(TypeError):
             links[0].attributes["destination"] = "changed"  # type: ignore[index]
@@ -379,9 +385,7 @@ Evidence.
 
         document = observer.documents[0]
         outer_list = next(node for node in document.walk() if node.kind == "list")
-        nested_table = next(
-            node for node in document.walk(outer_list) if node.kind == "table"
-        )
+        nested_table = next(node for node in document.walk(outer_list) if node.kind == "table")
         self.assertNotIn(nested_table, document.sections[0].nodes)
         self.assertEqual(
             document.source_text(nested_table.span),
@@ -532,9 +536,19 @@ Evidence.
                         (0, title_end, 1, 1),  # the first line
                         (0, 1, 1, 1),  # the first character
                         (markdown.index("First"), second_line, 3, 3),  # ends after its line ending
-                        (second_line - 1, second_line, 3, 3),  # only the last character of a line ending
+                        (
+                            second_line - 1,
+                            second_line,
+                            3,
+                            3,
+                        ),  # only the last character of a line ending
                         (second_line, second_line + len("paragraph."), 4, 4),  # starts a line
-                        (markdown.index("First"), markdown.index("- item b") + 1, 3, 7),  # crosses lines
+                        (
+                            markdown.index("First"),
+                            markdown.index("- item b") + 1,
+                            3,
+                            7,
+                        ),  # crosses lines
                         (markdown.index("Last."), len(markdown), 9, 9),  # the last line
                     )
                 )
@@ -592,6 +606,11 @@ Evidence.
         original_extract = observer.extract
 
         def extract_with_warning(document: ConvertedDocument) -> Extraction:
+            """Attach a field-order warning to the original extraction.
+
+            Returns:
+                Extraction: The original records and a warning about the first node.
+            """
             extracted = original_extract(document)
             return Extraction(
                 records=extracted.records,
@@ -623,7 +642,14 @@ Evidence.
 
     def test_error_diagnostic_discards_candidates_and_fails(self) -> None:
         class ErrorExtractor:
+            """Report an error alongside a candidate record."""
+
             def extract(self, document: ConvertedDocument) -> Extraction:
+                """Simulate a provider returning data despite an error.
+
+                Returns:
+                    Extraction: A record the caller must discard and its error diagnostic.
+                """
                 heading = document.sections[0].nodes[0]
                 return Extraction(
                     records=(
@@ -647,10 +673,13 @@ Evidence.
                     ),
                 )
 
-        with patch(
-            "site2md.extractors.countries.create_extractor",
-            return_value=ErrorExtractor(),
-        ), self.assertRaises(ExtractionError) as raised:
+        with (
+            patch(
+                "site2md.extractors.countries.create_extractor",
+                return_value=ErrorExtractor(),
+            ),
+            self.assertRaises(ExtractionError) as raised,
+        ):
             extract("# Country\n", "site2md.scrapethissite.countries")
 
         self.assertEqual(raised.exception.code, "site2md.extractor_reported_error")
@@ -684,17 +713,29 @@ Evidence.
         )
         for diagnostic in cases:
             with self.subTest(code=diagnostic.code):
+
                 class InvalidDiagnosticExtractor:
+                    """Expose an invalid diagnostic to the extraction boundary."""
+
                     def __init__(self, invalid: Diagnostic) -> None:
+                        """Keep the diagnostic under test."""
                         self.invalid = invalid
 
                     def extract(self, document: ConvertedDocument) -> Extraction:
+                        """Return the diagnostic without any candidate records.
+
+                        Returns:
+                            Extraction: An empty record set and the malformed diagnostic.
+                        """
                         return Extraction(records=(), diagnostics=(self.invalid,))
 
-                with patch(
-                    "site2md.extractors.countries.create_extractor",
-                    return_value=InvalidDiagnosticExtractor(diagnostic),
-                ), self.assertRaises(ExtractionError) as raised:
+                with (
+                    patch(
+                        "site2md.extractors.countries.create_extractor",
+                        return_value=InvalidDiagnosticExtractor(diagnostic),
+                    ),
+                    self.assertRaises(ExtractionError) as raised,
+                ):
                     extract("# Diagnostic\n", "site2md.scrapethissite.countries")
 
                 self.assertEqual(
@@ -718,35 +759,50 @@ Evidence.
         )
         for value, invalid_span, expected_code in cases:
             with self.subTest(value=value):
+
                 class InvalidExtractor:
+                    """Expose invalid record data to the extraction boundary."""
+
                     def __init__(
                         self,
                         invalid_value: object,
                         invalid_provenance: SourceSpan | None,
                     ) -> None:
+                        """Store the candidate value and optional invalid source span."""
                         self.invalid_value = invalid_value
                         self.invalid_provenance = invalid_provenance
 
                     def extract(self, document: ConvertedDocument) -> Extraction:
-                        span = (
-                            self.invalid_provenance
-                            or document.sections[0].nodes[0].span
-                        )
+                        """Construct a deliberately malformed candidate.
+
+                        Returns:
+                            Extraction: One candidate containing the supplied value and source span.
+                        """
+                        span = self.invalid_provenance or document.sections[0].nodes[0].span
                         return Extraction(
-                            records=(RecordCandidate(value=self.invalid_value, provenance=(span,)),),  # type: ignore[arg-type]
+                            records=(
+                                RecordCandidate(
+                                    value=self.invalid_value,  # type: ignore[arg-type]
+                                    provenance=(span,),
+                                ),
+                            ),
                         )
 
-                with patch(
-                    "site2md.extractors.countries.create_extractor",
-                    return_value=InvalidExtractor(value, invalid_span),
-                ), self.assertRaises(ExtractionError) as raised:
+                with (
+                    patch(
+                        "site2md.extractors.countries.create_extractor",
+                        return_value=InvalidExtractor(value, invalid_span),
+                    ),
+                    self.assertRaises(ExtractionError) as raised,
+                ):
                     extract("# Country\n", "site2md.scrapethissite.countries")
 
                 self.assertEqual(raised.exception.code, expected_code)
 
     def test_successful_result_is_deeply_immutable(self) -> None:
         result = extract(
-            "# One country\n\n### Example\n\n**Capital:** None  \n**Population:** 1  \n**Area (km2):** 2\n",
+            "# One country\n\n### Example\n\n"
+            "**Capital:** None  \n**Population:** 1  \n**Area (km2):** 2\n",
             "site2md.scrapethissite.countries",
         )
 
@@ -759,7 +815,10 @@ Evidence.
             result.payload["records"].append(record)
 
     def test_shared_result_schema_validates_the_fixed_envelope(self) -> None:
-        markdown = "# One country\n\n### Åland\n\n**Capital:** Mariehamn  \n**Population:** 1  \n**Area (km2):** 2\n"
+        markdown = (
+            "# One country\n\n### Åland\n\n"
+            "**Capital:** Mariehamn  \n**Population:** 1  \n**Area (km2):** 2\n"
+        )
         serialized = extract(
             markdown,
             "site2md.scrapethissite.countries",
@@ -793,7 +852,11 @@ Evidence.
 
 
 def _sample_markdown(endings: tuple[str, ...], *, trailing: bool) -> str:
-    """Join the sample lines, taking each ending in turn and repeating the cycle."""
+    """Cycle through the supplied line endings when joining the sample.
+
+    Returns:
+        str: Markdown with the requested trailing newline policy.
+    """
     last = len(SAMPLE_LINES) - 1
     return "".join(
         line + (endings[index % len(endings)] if trailing or index < last else "")

@@ -1,4 +1,4 @@
-"""Installed-command integration tests for structured extraction."""
+"""Test structured extraction through the installed command."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 
 from tests.cli_test_support import FAIL_EXTRACTION_HOOK, installed_command
@@ -48,6 +49,7 @@ class ExtractCliTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        """Find the installed site2md command and verify that it exists."""
         cls.command = installed_command()
         if not cls.command.is_file():
             raise RuntimeError(f"Installed site2md command not found at {cls.command}")
@@ -56,9 +58,13 @@ class ExtractCliTests(unittest.TestCase):
         self,
         *arguments: object,
         input_bytes: bytes | None = None,
-        extra_environment: dict[str, str] | None = None,
+        extra_environment: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
-        """Run the installed command and capture its byte streams."""
+        """Run the installed command with optional standard input.
+
+        Returns:
+            subprocess.CompletedProcess[bytes]: Exit status and raw bytes from both output streams.
+        """
         environment = os.environ.copy()
         if extra_environment:
             environment.update(extra_environment)
@@ -72,7 +78,11 @@ class ExtractCliTests(unittest.TestCase):
 
     @staticmethod
     def startup_hook_environment(root: Path, source: str) -> dict[str, str]:
-        """Create a subprocess-only Python startup hook."""
+        """Create a Python startup hook for the subprocess.
+
+        Returns:
+            dict[str, str]: A PYTHONPATH override that puts the hook before existing entries.
+        """
         hook_dir = root / "startup-hook"
         hook_dir.mkdir()
         (hook_dir / "sitecustomize.py").write_text(source, encoding="utf-8")
@@ -95,12 +105,8 @@ class ExtractCliTests(unittest.TestCase):
             input_path = Path(temp_dir) / "countries.md"
             input_path.write_text(markdown, encoding="utf-8")
 
-            first = self.run_site2md(
-                "extract", "site2md.scrapethissite.countries", input_path
-            )
-            second = self.run_site2md(
-                "extract", "site2md.scrapethissite.countries", input_path
-            )
+            first = self.run_site2md("extract", "site2md.scrapethissite.countries", input_path)
+            second = self.run_site2md("extract", "site2md.scrapethissite.countries", input_path)
 
         self.assertEqual(first.returncode, 0, first.stderr.decode())
         self.assertEqual(first.stdout, second.stdout)
@@ -552,9 +558,7 @@ extraction.ExtractionResult.values_to_json = fail_serialization
             "-",
             input_bytes=b"# No fuzzy extractor selection\n",
         )
-        usage_error = self.run_site2md(
-            "extract", "site2md.scrapethissite.countries"
-        )
+        usage_error = self.run_site2md("extract", "site2md.scrapethissite.countries")
 
         self.assertEqual(partial_id.returncode, 1)
         self.assertEqual(partial_id.stdout, b"")

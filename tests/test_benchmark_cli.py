@@ -1,4 +1,4 @@
-"""Tests for the benchmark harness command, run the way a user runs it."""
+"""Exercise the benchmark harness through its command line."""
 
 from __future__ import annotations
 
@@ -16,7 +16,11 @@ class BenchmarkCliTests(unittest.TestCase):
     """Check what the command does before it needs the network or any tool."""
 
     def run_harness(self, *arguments: str, path: str) -> subprocess.CompletedProcess[str]:
-        """Run `python -m benchmarks` from the repository root with the given PATH."""
+        """Run the benchmark command from the repository root with a controlled PATH.
+
+        Returns:
+            subprocess.CompletedProcess[str]: Exit status and both captured text streams.
+        """
         environment = os.environ.copy()
         environment["PATH"] = path
         return subprocess.run(

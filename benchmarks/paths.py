@@ -1,4 +1,4 @@
-"""Locations of the benchmark's committed files and its git-ignored cache."""
+"""Locate the benchmark's committed files and local cache."""
 
 from __future__ import annotations
 

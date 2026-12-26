@@ -26,7 +26,7 @@ CACHED_PAGE = CACHE_DIRECTORY / "page" / "simple.html"
 
 @dataclass(frozen=True)
 class PagePin:
-    """The committed identity of the page copy that the reference was built from."""
+    """Identify the page copy used to build the reference records."""
 
     url: str
     downloaded: str
@@ -34,11 +34,18 @@ class PagePin:
 
 
 def _download() -> bytes:
-    """Fetch the live page once, with a timeout and a size limit."""
+    """Fetch the countries page within the time and size limits.
+
+    Returns:
+        bytes: The downloaded HTML before decoding or caching.
+
+    Raises:
+        HarnessError: If the download fails or exceeds the size limit.
+    """
     request = urllib.request.Request(PAGE_URL, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            body = response.read(MAX_PAGE_BYTES + 1)
+            body: bytes = response.read(MAX_PAGE_BYTES + 1)
     except (urllib.error.URLError, TimeoutError) as error:
         raise HarnessError(f"could not download {PAGE_URL}: {error}") from error
     if len(body) > MAX_PAGE_BYTES:
@@ -47,7 +54,14 @@ def _download() -> bytes:
 
 
 def read_pin() -> PagePin:
-    """Return the committed pin of the page copy."""
+    """Read the committed identity of the benchmark page.
+
+    Returns:
+        PagePin: The page URL, download date and SHA-256 digest.
+
+    Raises:
+        HarnessError: If the pin is missing, unreadable or malformed.
+    """
     try:
         data = expect_object(json.loads(PAGE_PIN.read_text(encoding="utf-8")), "page pin")
         return PagePin(
@@ -62,7 +76,14 @@ def read_pin() -> PagePin:
 
 
 def ensure_page() -> tuple[Path, bool]:
-    """Return the cached page copy and whether it was downloaded now, after checking it against the pin."""
+    """Fetch a missing page copy and check its digest against the pin.
+
+    Returns:
+        tuple[Path, bool]: The verified path and whether this call downloaded it.
+
+    Raises:
+        HarnessError: If the pin, download or digest check fails.
+    """
     pin = read_pin()
     downloaded = not CACHED_PAGE.is_file()
     if downloaded:
@@ -78,7 +99,11 @@ def ensure_page() -> tuple[Path, bool]:
 
 
 def refresh_page() -> Path:
-    """Download the page again, cache it and pin its date and hash."""
+    """Download a fresh copy and pin its date and digest.
+
+    Returns:
+        Path: The path of the new cached HTML file.
+    """
     contents = _download()
     write_atomically(CACHED_PAGE, contents)
     pin = {

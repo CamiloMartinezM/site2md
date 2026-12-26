@@ -1,6 +1,6 @@
 # Coding standards
 
-These rules cover site2md's Python code in `src/` and `tests/`. `ruff check` and `mypy` enforce some of them. Review checks the rest.
+These rules cover the Python code in `src/`, `tests/`, `benchmarks/` and `executable/`. Ruff, mypy and Pyright enforce some of them. Review checks the rest.
 
 ## House rules
 
@@ -18,7 +18,7 @@ Whenever possible, a module reads top to bottom in this order:
 7. Public functions.
 8. The `if __name__ == "__main__":` block, if there is one.
 
-Don't interleave the groups. For example, `src/site2md/downloader.py` currently alternates between private and public functions:
+Keep private helpers together. Avoid alternating between private and public functions like this:
 
 ```python
 def _fetch_page(...) -> RemotePage: ...
@@ -60,13 +60,19 @@ There are two exceptions:
   - a test breaks a type on purpose to check that site2md rejects the value at runtime, for example by assigning to a frozen field.
 - **For our own data, fix the types:** narrow them, use a `TypedDict`, or `cast` with a one-line reason.
 
-### 4. Ship only code that passes ruff, mypy and the tests
+### 4. Ship only code that passes Ruff, mypy, Pyright and the tests
 
-Run CI's commands on the whole repository before pushing, not only on the files you touched. Lint uses Python 3.14, as CI does:
+Keep every Python line within 100 columns, including comments, docstrings, URLs and test fixtures.
+
+Run `ruff format .` and wrap any remaining long lines by hand.
+
+Use the [Python 3.14 development setup](README.md#development-install) from the repository root.
 
 ```
-ruff check
-mypy src tests
+ruff check .
+ruff format --check .
+mypy .
+pyright
 python -m unittest discover -s tests
 ```
 
@@ -135,8 +141,9 @@ Fix every error rather than silencing it (rule 3). A narrow run can miss errors:
 
 ### Docstrings and comments
 
-- **Every module, public class and public function has a docstring.** It is one line in the imperative mood ("Return …", "Build …"). Add detail only when the behaviour isn't clear from the signature.
+- **Every module, class and function has a docstring.** Start with a one-line summary in the imperative mood ("Return …", "Build …"). Document arguments and exceptions where they clarify the contract.
   - Test methods are the exception: their names describe the behaviour they check.
+- For functions that return a value, start the `Returns:` entry with the exact return annotation followed by a colon and a description, e.g. `list[str | None]: Release URLs in site order.` This lets Pylance display the type in hovers.
 - **Comments explain why, not what.** Keep them to one line, and don't commit commented-out code.
 
 ### Console output

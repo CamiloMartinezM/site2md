@@ -1,4 +1,4 @@
-"""Tests for the catalog of benchmark tool definitions and counting their solutions."""
+"""Test how the benchmark catalog loads tool definitions and counts solution lines."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ class ToolDirectoryTestCase(unittest.TestCase):
     """Provide a temporary tool folder that tests fill with files."""
 
     def setUp(self) -> None:
+        """Create a temporary folder for an example tool definition."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name) / "example"
@@ -64,7 +65,9 @@ class CountSolutionTests(ToolDirectoryTestCase):
 
     def test_local_server_lines_inside_a_file_are_named_not_counted(self) -> None:
         self.write("solution.py", 'fetch(url)\nallow("127.0.0.1")  # 127.0.0.1-only\n')
-        self.write_definition(page={"steps": [{"run": "python solution.py {url}", "file": "solution.py"}]})
+        self.write_definition(
+            page={"steps": [{"run": "python solution.py {url}", "file": "solution.py"}]}
+        )
         tool = load_tool(self.directory)
         self.assertEqual(
             count_solution(tool, "page", format_python=_unformatted),
@@ -84,20 +87,34 @@ class CountSolutionTests(ToolDirectoryTestCase):
         tool = load_tool(self.directory)
         self.assertEqual(count_solution(tool, "page", format_python=_unformatted), LineCount(1, ()))
         # 1 command + 2 Python lines
-        self.assertEqual(count_solution(tool, "crawl", format_python=_unformatted), LineCount(3, ()))
+        self.assertEqual(
+            count_solution(tool, "crawl", format_python=_unformatted), LineCount(3, ())
+        )
 
     def test_a_json_file_that_does_not_parse_is_reported_with_its_name(self) -> None:
         self.write("extractor/manifest.json", '{"id": ')
-        self.write_definition(page={"steps": [{"run": "example {url}"}], "files": ["extractor/manifest.json"]})
+        self.write_definition(
+            page={"steps": [{"run": "example {url}"}], "files": ["extractor/manifest.json"]}
+        )
         with self.assertRaisesRegex(HarnessError, "manifest.json: not valid JSON"):
             count_solution(load_tool(self.directory), "page", format_python=_unformatted)
 
     def test_a_python_file_that_the_formatter_rejects_is_reported_with_its_name(self) -> None:
         def reject(source: str) -> str:
+            """Simulate a formatter rejecting invalid syntax.
+
+            Returns:
+                str: The formatter would return source on success. This stub always raises.
+
+            Raises:
+                ValueError: The fixture contains invalid Python.
+            """
             raise ValueError("ruff could not format the source: invalid syntax")
 
         self.write("solution.py", "def (:\n")
-        self.write_definition(page={"steps": [{"run": "python solution.py", "file": "solution.py"}]})
+        self.write_definition(
+            page={"steps": [{"run": "python solution.py", "file": "solution.py"}]}
+        )
         with self.assertRaisesRegex(HarnessError, "solution.py: ruff could not format"):
             count_solution(load_tool(self.directory), "page", format_python=reject)
 
@@ -173,7 +190,9 @@ class LoadToolTests(ToolDirectoryTestCase):
     def test_footnotes_name_the_column_they_explain(self) -> None:
         self.write_definition(footnotes=[{"column": "lines", "text": "One line is local."}])
         tool = load_tool(self.directory)
-        self.assertEqual((tool.footnotes[0].column, tool.footnotes[0].text), ("lines", "One line is local."))
+        self.assertEqual(
+            (tool.footnotes[0].column, tool.footnotes[0].text), ("lines", "One line is local.")
+        )
 
     def test_a_footnote_for_an_unknown_column_is_rejected(self) -> None:
         self.write_definition(footnotes=[{"column": "colour", "text": "?"}])
@@ -196,7 +215,11 @@ class CommittedToolsTests(unittest.TestCase):
 
 
 def _unformatted(source: str) -> str:
-    """Stand in for the formatter, since these files are already formatted."""
+    """Skip formatting while checking line counts.
+
+    Returns:
+        str: The input source unchanged.
+    """
     return source
 
 

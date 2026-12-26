@@ -12,7 +12,11 @@ from benchmarks.paths import RESULTS_DIRECTORY
 
 
 def load_results() -> dict[str, ToolResult]:
-    """Return every committed results file, keyed by tool id."""
+    """Read the committed JSON results.
+
+    Returns:
+        dict[str, ToolResult]: Measurements keyed by tool ID.
+    """
     # cast: the harness writes these files, and the report tests render every committed one.
     return {
         path.stem: cast(ToolResult, json.loads(path.read_text(encoding="utf-8")))
@@ -21,7 +25,11 @@ def load_results() -> dict[str, ToolResult]:
 
 
 def write_result(tool_id: str, result: ToolResult) -> Path:
-    """Write one tool's results file, and return its path."""
+    """Write a tool's results atomically as UTF-8 JSON.
+
+    Returns:
+        Path: The path to the completed results file.
+    """
     destination = RESULTS_DIRECTORY / f"{tool_id}.json"
     # The trailing newline keeps reruns diffable; write_atomically ends lines with "\n" everywhere.
     contents = json.dumps(result, indent=2, ensure_ascii=False) + "\n"

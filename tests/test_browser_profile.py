@@ -1,4 +1,4 @@
-"""Installed-command tests of build --browser --browser-profile, which reads a page with a profile that is kept."""
+"""Test persistent browser profiles through build --browser --browser-profile."""
 
 from __future__ import annotations
 
@@ -26,35 +26,14 @@ SESSION_TEXT = "a session that must stay"
 COOKIE = "session=abc"
 
 
-def remember(handler: BaseHTTPRequestHandler) -> None:
-    """Answer with a page and a cookie that lasts an hour, as a site does after a sign-in."""
-    headers = {**HTML, "Set-Cookie": f"{COOKIE}; Max-Age=3600; Path=/"}
-    respond(handler, (200, headers, b"<html><body><main><h1>Signed in</h1></main></body></html>"))
-
-
-def members(handler: BaseHTTPRequestHandler) -> None:
-    """Answer visitors with the cookie with a page, and send the others to the sign-in page."""
-    if COOKIE in handler.headers.get("Cookie", ""):
-        body = b"<html><body><main><h1>Members</h1><p>Only for signed-in visitors.</p></main></body></html>"
-        respond(handler, (200, HTML, body))
-    else:
-        respond(handler, (302, {"Location": "/sign-in"}, b""))
-
-
-def sign_in_routes() -> dict[str, Route]:
-    """Return the routes of a site that keeps a page for the visitors who have signed in."""
-    return {
-        "/remember": remember,
-        "/members": members,
-        "/sign-in": (200, HTML, b"<html><body><main><h1>Sign in</h1></main></body></html>"),
-    }
-
-
 class BrowserProfileOptionRulesTests(InstalledCliTestCase):
-    """The folders and combinations that --browser-profile doesn't allow fail before any request, and need no browser."""
+    """Check that invalid profile paths and option combinations fail before any request."""
 
     def test_browser_profile_is_rejected_without_browser(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             root = Path(temp_dir)
             profile = root / "profile"
             profile.mkdir()
@@ -62,11 +41,19 @@ class BrowserProfileOptionRulesTests(InstalledCliTestCase):
             output.write_text("previous", encoding="utf-8")
 
             result = self.run_site2md(
-                "build", f"{server.origin}/page", "--browser-profile", profile, "--output", output, "--no-progress"
+                "build",
+                f"{server.origin}/page",
+                "--browser-profile",
+                profile,
+                "--output",
+                output,
+                "--no-progress",
             )
 
             self.assertEqual(result.returncode, 1)
-            self.assertEqual(result.stdout.strip(), "Error: --browser-profile can only be used with --browser.")
+            self.assertEqual(
+                result.stdout.strip(), "Error: --browser-profile can only be used with --browser."
+            )
             self.assertEqual(output.read_text(encoding="utf-8"), "previous")
             self.assertEqual(server.requests, [])
 
@@ -80,32 +67,49 @@ class BrowserProfileOptionRulesTests(InstalledCliTestCase):
             profile.mkdir()
             output = root / "out.md"
 
-            result = self.run_site2md("build", pages, "--browser-profile", profile, "--output", output)
+            result = self.run_site2md(
+                "build", pages, "--browser-profile", profile, "--output", output
+            )
 
             self.assertEqual(result.returncode, 1)
-            self.assertEqual(result.stdout.strip(), "Error: Remote build options require an HTTP(S) URL.")
+            self.assertEqual(
+                result.stdout.strip(), "Error: Remote build options require an HTTP(S) URL."
+            )
             self.assertFalse(output.exists())
 
     def test_a_folder_that_is_missing_or_is_a_file_fails_before_any_request(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             root = Path(temp_dir)
             a_file = root / "profile.txt"
             a_file.write_text("not a folder", encoding="utf-8")
             output = root / "out.md"
             output.write_text("previous", encoding="utf-8")
-            # A typo must not start a new profile, and a name with brackets must reach the line as it is.
+            # A typo must fail without creating a folder or losing brackets in the message.
             for profile in (root / "no-such-folder", a_file, root / "no[x]-such-folder"):
                 # build binds a plain command line itself, and leaves --name=value to cyclopts.
-                for option in (["--browser-profile", str(profile)], [f"--browser-profile={profile}"]):
+                for option in (
+                    ["--browser-profile", str(profile)],
+                    [f"--browser-profile={profile}"],
+                ):
                     with self.subTest(profile=profile.name, option=option[0]):
                         result = self.run_site2md(
-                            "build", f"{server.origin}/page", "--browser", *option, "--output", output, "--no-progress"
+                            "build",
+                            f"{server.origin}/page",
+                            "--browser",
+                            *option,
+                            "--output",
+                            output,
+                            "--no-progress",
                         )
 
                         self.assertEqual(result.returncode, 1)
                         self.assertEqual(
                             result.stdout.strip(),
-                            f"Error: Browser profile folder '{profile}' does not exist or is not a folder.",
+                            f"Error: Browser profile folder '{profile}' does not exist "
+                            "or is not a folder.",
                         )
                         self.assertEqual(output.read_text(encoding="utf-8"), "previous")
             self.assertEqual(server.requests, [])
@@ -118,36 +122,53 @@ class BrowserProfileOptionRulesTests(InstalledCliTestCase):
         text = " ".join(result.stdout.split())
         self.assertIn("--browser-profile", text)
         self.assertIn("--browser-profile needs --browser", text)
-        # The person signs in with their own browser, in a folder that isn't their everyday one, and the table wraps cells.
+        # The help table wraps the instructions for signing in with a separate profile.
         self.assertIn("--user-data-dir", text)
         self.assertIn("everyday", text)
 
 
 class BrowserProfileTests(BrowserTestCase):
-    """Build pages with --browser --browser-profile against the local server, and a folder that holds a session."""
+    """Build local pages with --browser-profile and an existing browser session."""
 
     def new_root(self) -> Path:
-        """Return a new folder with a profile folder that holds a session, and a folder for temporary files."""
+        """Prepare a browser profile with an existing session.
+
+        Returns:
+            Path: The test root containing the profile, temporary folder and previous output.
+        """
         root = self.new_test_root()
         (root / "profile").mkdir()
         (root / "profile" / SESSION_FILE).write_text(SESSION_TEXT, encoding="utf-8")
         (root / "out.md").write_text("previous", encoding="utf-8")
         return root
 
-    def build(self, url: str, root: Path, *options: object, hook: str | None = None) -> subprocess.CompletedProcess[str]:
-        """Run build --browser --browser-profile with the profile folder of a root, and its own temporary folder."""
+    def build(
+        self, url: str, root: Path, *options: object, hook: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a browser build with the test profile and temporary folder.
+
+        Returns:
+            subprocess.CompletedProcess[str]: The command's exit status and captured text streams.
+        """
         environment = self.temp_environment(root)
         if hook is not None:
             environment.update(self.startup_hook_environment(root, hook))
         return self.run_site2md(
-            "build", url, "--browser", "--browser-profile", root / "profile", "--output", root / "out.md",
-            "--no-progress", *options,
+            "build",
+            url,
+            "--browser",
+            "--browser-profile",
+            root / "profile",
+            "--output",
+            root / "out.md",
+            "--no-progress",
+            *options,
             timeout=90,
             extra_environment=environment,
         )
 
     def assert_session_kept_and_browser_gone(self, root: Path, *, kept: Sequence[str] = ()) -> None:
-        """Assert that the browser used the profile folder, that the session in it is whole, and that no browser is left."""
+        """Check the profile was used, the session survived and the browser exited."""
         profile = root / "profile"
         # A browser keeps its settings in its profile, so this file shows that it used this folder.
         self.assertTrue((profile / "Local State").is_file())
@@ -170,7 +191,10 @@ class BrowserProfileTests(BrowserTestCase):
 
             result = self.build(f"{server.origin}/page", root)
 
-            self.assertEqual(result.stdout.strip(), "Error fetching remote page: Final response returned HTTP 404.")
+            self.assertEqual(
+                result.stdout.strip(),
+                "Error fetching remote page: Final response returned HTTP 404.",
+            )
             self.assertEqual((root / "out.md").read_text(encoding="utf-8"), "previous")
             self.assert_session_kept_and_browser_gone(root)
 
@@ -203,8 +227,11 @@ class BrowserProfileTests(BrowserTestCase):
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             workspace = self.retained_workspace(result.stdout)
-            # The workspace holds the page, its Markdown, the document and the index, and nothing from the folder.
-            self.assertEqual(sorted(path.name for path in workspace.rglob("*")), ["converted.md", "document.md", "index.json", "page.html"])
+            # The workspace must contain only build artifacts, with no browser profile data.
+            self.assertEqual(
+                sorted(path.name for path in workspace.rglob("*")),
+                ["converted.md", "document.md", "index.json", "page.html"],
+            )
             for path in workspace.iterdir():
                 content = path.read_bytes()
                 self.assertNotIn(SESSION_TEXT.encode(), content, path.name)
@@ -222,7 +249,9 @@ class BrowserProfileTests(BrowserTestCase):
             first = self.build(f"{server.origin}/members", root)
             self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
             self.assertIn("# Sign in", output.read_text(encoding="utf-8"))
-            self.assertIn(f"<!-- Source: {server.origin}/sign-in -->", output.read_text(encoding="utf-8"))
+            self.assertIn(
+                f"<!-- Source: {server.origin}/sign-in -->", output.read_text(encoding="utf-8")
+            )
 
             visit = self.build(f"{server.origin}/remember", root)
             self.assertEqual(visit.returncode, 0, visit.stdout + visit.stderr)
@@ -239,12 +268,17 @@ class BrowserProfileTests(BrowserTestCase):
         routes = sign_in_routes()
         with RecordingServer(routes) as server:
             root = self.new_root()
-            # The person starts the same browser with the folder, visits the site and closes the browser.
+            # Reuse the profile after a separate signed-in browser closes.
             subprocess.run(
                 [
-                    find_browser(), "--headless", "--no-first-run", "--no-default-browser-check",
-                    "--edge-skip-compat-layer-relaunch", f"--user-data-dir={root / 'profile'}",
-                    "--dump-dom", f"{server.origin}/remember",
+                    find_browser(),
+                    "--headless",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--edge-skip-compat-layer-relaunch",
+                    f"--user-data-dir={root / 'profile'}",
+                    "--dump-dom",
+                    f"{server.origin}/remember",
                 ],
                 check=True,
                 stdin=subprocess.DEVNULL,
@@ -255,17 +289,28 @@ class BrowserProfileTests(BrowserTestCase):
             result = self.build(f"{server.origin}/members", root)
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("Only for signed-in visitors.", (root / "out.md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "Only for signed-in visitors.", (root / "out.md").read_text(encoding="utf-8")
+            )
             self.assert_session_kept_and_browser_gone(root)
 
     def hold_folder(self, profile: Path) -> subprocess.Popen[bytes]:
-        """Start another browser on the profile folder, and return it once it has the folder open."""
+        """Open the profile in a second browser and wait for it to take the lock.
+
+        Returns:
+            subprocess.Popen[bytes]: The running browser process registered for cleanup.
+        """
         holder = subprocess.Popen(
             [
-                find_browser(), "--headless", "--no-first-run", "--no-default-browser-check",
-                "--edge-skip-compat-layer-relaunch", f"--user-data-dir={profile}",
-                # The browser writes this file into its profile when it is up, which is after it took the folder.
-                "--remote-debugging-port=0", "about:blank",
+                find_browser(),
+                "--headless",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--edge-skip-compat-layer-relaunch",
+                f"--user-data-dir={profile}",
+                # The debugging port appears only after the browser locks the profile.
+                "--remote-debugging-port=0",
+                "about:blank",
             ],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -293,7 +338,9 @@ class BrowserProfileTests(BrowserTestCase):
             self.assertEqual(result.returncode, 1)
             self.assertEqual(len(result.stdout.strip().splitlines()), 1, result.stdout)
             self.assertTrue(
-                result.stdout.startswith("Error fetching remote page: The browser stopped before the page was read"),
+                result.stdout.startswith(
+                    "Error fetching remote page: The browser stopped before the page was read"
+                ),
                 result.stdout,
             )
             self.assertIn(f"Another browser may have the folder '{profile}' open.", result.stdout)
@@ -303,12 +350,20 @@ class BrowserProfileTests(BrowserTestCase):
             self.assert_session_kept_and_browser_gone(root)
 
     def test_a_browser_that_stops_at_once_says_nothing_of_a_folder_without_the_option(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "out.md"
 
             # Python stops at once on the browser's first option, and says that it doesn't know it.
             result = self.run_site2md(
-                "build", f"{server.origin}/page", "--browser", "--output", output, "--no-progress",
+                "build",
+                f"{server.origin}/page",
+                "--browser",
+                "--output",
+                output,
+                "--no-progress",
                 timeout=90,
                 extra_environment={"SITE2MD_BROWSER": sys.executable},
             )
@@ -326,5 +381,38 @@ class BrowserProfileTests(BrowserTestCase):
             result = self.build(f"{server.origin}/members", root, "--wait-for", "main h1")
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("Only for signed-in visitors.", (root / "out.md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "Only for signed-in visitors.", (root / "out.md").read_text(encoding="utf-8")
+            )
             self.assert_session_kept_and_browser_gone(root)
+
+
+def remember(handler: BaseHTTPRequestHandler) -> None:
+    """Answer with a page and a cookie that lasts an hour, as a site does after a sign-in."""
+    headers = {**HTML, "Set-Cookie": f"{COOKIE}; Max-Age=3600; Path=/"}
+    respond(handler, (200, headers, b"<html><body><main><h1>Signed in</h1></main></body></html>"))
+
+
+def members(handler: BaseHTTPRequestHandler) -> None:
+    """Answer visitors with the cookie with a page, and send the others to the sign-in page."""
+    if COOKIE in handler.headers.get("Cookie", ""):
+        body = (
+            b"<html><body><main><h1>Members</h1>"
+            b"<p>Only for signed-in visitors.</p></main></body></html>"
+        )
+        respond(handler, (200, HTML, body))
+    else:
+        respond(handler, (302, {"Location": "/sign-in"}, b""))
+
+
+def sign_in_routes() -> dict[str, Route]:
+    """Model a site that requires a session cookie.
+
+    Returns:
+        dict[str, Route]: Routes for sign-in, session setup and members' content.
+    """
+    return {
+        "/remember": remember,
+        "/members": members,
+        "/sign-in": (200, HTML, b"<html><body><main><h1>Sign in</h1></main></body></html>"),
+    }

@@ -1,4 +1,4 @@
-"""Installed-command acceptance tests for bounded site mode."""
+"""Test bounded site traversal through the installed command."""
 
 from __future__ import annotations
 
@@ -40,8 +40,16 @@ class SiteModeCliTests(InstalledCliTestCase):
             "/branch-a": (200, {"Content-Type": "text/html"}, branch_a),
             "/leaf-b": (200, {"Content-Type": "text/html"}, b"<html><body>Leaf B</body></html>"),
             "/shared": (200, {"Content-Type": "text/html"}, b"<html><body>Shared</body></html>"),
-            "/base/leaf-a": (200, {"Content-Type": "text/html"}, b"<html><body>Leaf A</body></html>"),
-            "/filtered?b=2&a=1": (200, {"Content-Type": "text/html"}, b"<html><body>Filtered</body></html>"),
+            "/base/leaf-a": (
+                200,
+                {"Content-Type": "text/html"},
+                b"<html><body>Leaf A</body></html>",
+            ),
+            "/filtered?b=2&a=1": (
+                200,
+                {"Content-Type": "text/html"},
+                b"<html><body>Filtered</body></html>",
+            ),
             "/hidden": (200, {"Content-Type": "text/html"}, b"<html><body>Hidden</body></html>"),
         }
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
@@ -389,6 +397,7 @@ remote_build.convert_remote_page_to_markdown = convert
         request_times: list[float] = []
 
         def child(handler: BaseHTTPRequestHandler) -> None:
+            """Record the request time before serving the child page."""
             request_times.append(time.perf_counter())
             body = b"<html><body>child</body></html>"
             handler.send_response(200)
@@ -398,19 +407,25 @@ remote_build.convert_remote_page_to_markdown = convert
             handler.wfile.write(body)
 
         routes: dict[str, Route] = {
-            "/entry": (200, {"Content-Type": "text/html"}, f"<html><body>{links}</body></html>".encode()),
+            "/entry": (
+                200,
+                {"Content-Type": "text/html"},
+                f"<html><body>{links}</body></html>".encode(),
+            ),
             "/robots.txt": (404, {"Content-Type": "text/plain"}, b"missing"),
             **{path: child for path in children},
         }
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "site.md"
 
-            result = self.run_site2md("build", f"{server.origin}/entry", "--mode", "site", "--output", output)
+            result = self.run_site2md(
+                "build", f"{server.origin}/entry", "--mode", "site", "--output", output
+            )
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             gaps = [later - earlier for earlier, later in pairwise(request_times)]
             self.assertEqual(len(gaps), len(children) - 1)
-            # Without a robots policy the delay is the one-second default, and the server must never see less.
+            # Without a robots policy, requests must stay at least one second apart.
             self.assertGreaterEqual(min(gaps), 1.0)
 
 

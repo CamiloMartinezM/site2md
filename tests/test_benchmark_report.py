@@ -1,4 +1,4 @@
-"""Tests for rendering the benchmark results into BENCHMARKS.md."""
+"""Test how benchmark results appear in BENCHMARKS.md."""
 
 from __future__ import annotations
 
@@ -26,7 +26,9 @@ class RenderResultsTests(unittest.TestCase):
         self.assertIn("| site2md | 0.4.3 | yes | 661 ms ± 12 ms | 54 | 11.5 MB | 20 |", table)
 
     def test_times_of_a_second_or_more_are_shown_in_seconds(self) -> None:
-        table = render_results([make_tool("crawl4ai")], {"crawl4ai": make_result(mean=1.034, stddev=0.021)})
+        table = render_results(
+            [make_tool("crawl4ai")], {"crawl4ai": make_result(mean=1.034, stddev=0.021)}
+        )
         self.assertIn("| 1.03 s ± 0.02 s |", table)
 
     def test_a_solution_that_does_not_match_is_marked(self) -> None:
@@ -36,22 +38,28 @@ class RenderResultsTests(unittest.TestCase):
     def test_rows_follow_the_documented_tool_order_then_other_tools_by_name(self) -> None:
         tools = [make_tool(name) for name in ("pandoc", "zeta", "site2md", "alpha", "crawl4ai")]
         results = {tool.id: make_result() for tool in tools}
-        rows = [line.split("|")[1].strip() for line in render_results(tools, results).splitlines()[2:]]
+        rows = [
+            line.split("|")[1].strip() for line in render_results(tools, results).splitlines()[2:]
+        ]
         self.assertEqual(rows[:3], ["site2md", "crawl4ai", "pandoc"])
         self.assertEqual(rows[3:5], ["alpha", "zeta"])
 
-    def test_a_tool_left_out_of_the_chart_still_has_its_row_next_to_the_executable_that_the_chart_shows(self) -> None:
+    def test_the_table_lists_the_uncharted_package_beside_its_executable(self) -> None:
         tools = [
             make_tool("pandoc"),
             make_tool("site2md-executable", name="site2md executable"),
             make_tool("site2md", in_chart=False),
         ]
         results = {tool.id: make_result() for tool in tools}
-        rows = [line.split("|")[1].strip() for line in render_results(tools, results).splitlines()[2:5]]
+        rows = [
+            line.split("|")[1].strip() for line in render_results(tools, results).splitlines()[2:5]
+        ]
         self.assertEqual(rows, ["site2md", "site2md executable", "pandoc"])
 
     def test_a_tool_without_results_has_no_row(self) -> None:
-        table = render_results([make_tool("site2md"), make_tool("scrapling")], {"site2md": make_result()})
+        table = render_results(
+            [make_tool("site2md"), make_tool("scrapling")], {"site2md": make_result()}
+        )
         self.assertNotIn("scrapling", table)
 
     def test_footnotes_are_numbered_in_table_order_and_listed_under_the_table(self) -> None:
@@ -70,8 +78,9 @@ class RenderResultsTests(unittest.TestCase):
         table = render_results([make_tool("scrapling")], results)
         self.assertIn("| 54 [^1] |", table)
         self.assertIn(
-            '[^1]: Not counted: `allowed_domains = {"127.0.0.1:8000"}`. The harness passes the local '
-            "server's 127.0.0.1 URL on the command line, and this code only reads it. "
+            '[^1]: Not counted: `allowed_domains = {"127.0.0.1:8000"}`. '
+            "The harness passes the local server's 127.0.0.1 URL on the command line, "
+            "and this code only reads it. "
             "A solution for the live site writes the URL inline.",
             table,
         )
@@ -89,14 +98,16 @@ class RenderResultsTests(unittest.TestCase):
 
 
 class RenderCrawlColumnsTests(unittest.TestCase):
-    """Check the crawl columns: the output check, the extra pages, the shortest gap and the lines."""
+    """Check crawl output, extra pages, the shortest gap and line counts."""
 
     def test_a_row_shows_whether_the_crawl_matched_how_many_extra_pages_and_the_gap(self) -> None:
         table = render_results([make_tool("site2md")], {"site2md": make_result(crawl=make_crawl())})
         self.assertIn("| 20 | yes | 0 | 1.004 s | 33 |", table)
 
     def test_a_crawl_that_does_not_match_is_marked(self) -> None:
-        table = render_results([make_tool("site2md")], {"site2md": make_result(crawl=make_crawl(matches=False))})
+        table = render_results(
+            [make_tool("site2md")], {"site2md": make_result(crawl=make_crawl(matches=False))}
+        )
         self.assertIn("| 20 | no | 0 |", table)
 
     def test_extra_pages_are_counted(self) -> None:
@@ -105,7 +116,9 @@ class RenderCrawlColumnsTests(unittest.TestCase):
         self.assertIn("| yes | 2 | 1.004 s |", table)
 
     def test_a_crawl_with_fewer_than_two_child_requests_has_no_gap(self) -> None:
-        table = render_results([make_tool("site2md")], {"site2md": make_result(crawl=make_crawl(shortest_gap=None))})
+        table = render_results(
+            [make_tool("site2md")], {"site2md": make_result(crawl=make_crawl(shortest_gap=None))}
+        )
         self.assertIn("| yes | 0 | n/a | 33 |", table)
 
     def test_a_tool_without_a_crawl_result_shows_no_crawler_in_every_crawl_column(self) -> None:
@@ -124,14 +137,20 @@ class RenderCrawlColumnsTests(unittest.TestCase):
         self.assertIn("| 0 | 1.004 s [^1] | 33 |", table)
         self.assertIn("[^1]: Gap note.", table)
 
-    def test_crawl_footnotes_are_numbered_after_the_footnotes_of_the_columns_before_them(self) -> None:
-        tool = make_tool("scrapling", Footnote("crawl", "Crawl note."), Footnote("time", "Time note."))
+    def test_crawl_footnotes_are_numbered_after_the_footnotes_of_the_columns_before_them(
+        self,
+    ) -> None:
+        tool = make_tool(
+            "scrapling", Footnote("crawl", "Crawl note."), Footnote("time", "Time note.")
+        )
         table = render_results([tool], {"scrapling": make_result(crawl=make_crawl())})
         self.assertIn("| 661 ms ± 12 ms [^1] |", table)
         self.assertIn("| yes [^2] |", table)
         self.assertTrue(table.endswith("[^1]: Time note.\n[^2]: Crawl note.\n"))
 
-    def test_crawl_lines_needed_only_for_the_local_server_get_a_footnote_that_names_them(self) -> None:
+    def test_crawl_lines_needed_only_for_the_local_server_get_a_footnote_that_names_them(
+        self,
+    ) -> None:
         crawl = make_crawl(local_only=('allowed_domains = {"127.0.0.1:8000"}',))
         table = render_results([make_tool("scrapling")], {"scrapling": make_result(crawl=crawl)})
         self.assertIn("| 33 [^1] |", table)
@@ -142,31 +161,51 @@ class RenderGeneratedTests(unittest.TestCase):
     """Check the machine facts and the page copy facts around the table."""
 
     def test_the_machine_section_lists_only_the_os_and_software_versions(self) -> None:
-        generated = render_generated([make_tool("site2md")], {"site2md": make_result()}, page_date="2026-11-06", page_sha256="ab" * 32)
+        generated = render_generated(
+            [make_tool("site2md")],
+            {"site2md": make_result()},
+            page_date="2026-11-06",
+            page_sha256="ab" * 32,
+        )
         for fact in ("Windows 11", "3.12.14", "2.0.0", "0.12.21", "0.17.4"):
             self.assertIn(fact, generated)
 
     def test_the_page_copy_section_names_its_download_date_and_hash(self) -> None:
-        generated = render_generated([make_tool("site2md")], {"site2md": make_result()}, page_date="2026-11-05", page_sha256="ab" * 32)
+        generated = render_generated(
+            [make_tool("site2md")],
+            {"site2md": make_result()},
+            page_date="2026-11-05",
+            page_sha256="ab" * 32,
+        )
         self.assertIn("2026-11-05", generated)
         self.assertIn("ab" * 32, generated)
 
     def test_differing_values_across_tools_are_all_listed(self) -> None:
         results = {"site2md": make_result(), "crawl4ai": make_result()}
         results["crawl4ai"]["environment"]["python"] = "3.12.13"
-        generated = render_generated([make_tool("site2md"), make_tool("crawl4ai")], results, page_date="d", page_sha256="s")
+        generated = render_generated(
+            [make_tool("site2md"), make_tool("crawl4ai")], results, page_date="d", page_sha256="s"
+        )
         self.assertIn("3.12.13, 3.12.14", generated)
 
     def test_each_tool_with_results_has_its_solution_described(self) -> None:
         generated = render_generated(
-            [make_tool("site2md"), make_tool("scrapling")], {"site2md": make_result()}, page_date="d", page_sha256="s"
+            [make_tool("site2md"), make_tool("scrapling")],
+            {"site2md": make_result()},
+            page_date="d",
+            page_sha256="s",
         )
         self.assertIn("- **site2md**: The solution of site2md.\n", generated)
         self.assertNotIn("scrapling", generated)
 
     def test_the_version_table_links_each_raw_results_file(self) -> None:
-        generated = render_generated([make_tool("site2md")], {"site2md": make_result()}, page_date="d", page_sha256="s")
-        self.assertIn("| site2md | 0.4.3 | 2026-11-06 | [site2md.json](benchmarks/results/site2md.json) |", generated)
+        generated = render_generated(
+            [make_tool("site2md")], {"site2md": make_result()}, page_date="d", page_sha256="s"
+        )
+        self.assertIn(
+            "| site2md | 0.4.3 | 2026-11-06 | [site2md.json](benchmarks/results/site2md.json) |",
+            generated,
+        )
 
 
 class SpliceGeneratedTests(unittest.TestCase):
@@ -176,11 +215,17 @@ class SpliceGeneratedTests(unittest.TestCase):
     END = "<!-- benchmarks:generated:end -->"
 
     def test_only_the_text_between_the_markers_is_replaced(self) -> None:
-        document = f"# Title\n\nHand-written.\n\n{self.START}\nold\n{self.END}\n\nMore hand-written text.\n"
+        document = (
+            "# Title\n\nHand-written.\n\n"
+            f"{self.START}\nold\n{self.END}\n\n"
+            "More hand-written text.\n"
+        )
         spliced = splice_generated(document, "new\nlines\n")
         self.assertEqual(
             spliced,
-            f"# Title\n\nHand-written.\n\n{self.START}\nnew\nlines\n{self.END}\n\nMore hand-written text.\n",
+            "# Title\n\nHand-written.\n\n"
+            f"{self.START}\nnew\nlines\n{self.END}\n\n"
+            "More hand-written text.\n",
         )
 
     def test_splicing_twice_changes_nothing_more(self) -> None:

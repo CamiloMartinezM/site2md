@@ -1,4 +1,4 @@
-"""Custom types shared across the benchmark harness."""
+"""Define the shared types for benchmark specifications, measurements and reports."""
 
 from __future__ import annotations
 
@@ -15,12 +15,12 @@ ChartTheme = Literal["light", "dark"]
 TaskName = Literal["page", "crawl"]
 FootnoteColumn = Literal["time", "lines", "size", "crawl", "gap"]
 PythonFormatter = Callable[[str], str]
-# What the fixture server records: the time (perf_counter seconds) and path of each request, in the order logged.
+# Record each request's time in perf_counter seconds and its path, in log order.
 RequestLog = Sequence[tuple[float, str]]
 
 
 class TimeResult(TypedDict):
-    """Wall-clock seconds for one solution, as hyperfine measured them."""
+    """Record wall-clock measurements from hyperfine in seconds."""
 
     mean: float
     stddev: float
@@ -31,7 +31,7 @@ class TimeResult(TypedDict):
 
 
 class EnvironmentResult(TypedDict):
-    """The software a result was measured with. It deliberately names no hardware or user."""
+    """Identify the software used to measure a tool without recording user or hardware details."""
 
     os: str
     python: str
@@ -41,21 +41,21 @@ class EnvironmentResult(TypedDict):
 
 
 class InstallResult(TypedDict):
-    """The installed packages of a tool's smallest working install, and their size on disk."""
+    """Record installed package versions and the size of the minimal working installation."""
 
     size_bytes: int
     packages: dict[str, str]
 
 
 class LinesResult(TypedDict):
-    """A solution's counted lines, and the lines left out because only the local server needs them."""
+    """Separate counted solution lines from lines used only by the local server."""
 
     counted: int
     local_only: list[str]
 
 
 class PageResult(TypedDict):
-    """A tool's results for the page task."""
+    """Record correctness, timing and line count for the page task."""
 
     matches: bool
     time: TimeResult
@@ -63,10 +63,10 @@ class PageResult(TypedDict):
 
 
 class CrawlResult(TypedDict):
-    """A tool's results for the crawl task, which runs once and isn't timed."""
+    """Record correctness, request patterns and line count for one untimed crawl."""
 
     matches: bool
-    # The pages that the server's request log shows beyond one fetch of each of the 20 expected pages.
+    # Only the first fetch of each expected page counts toward the 20-page budget.
     extra_pages: list[str]
     # Seconds between the two closest child-page requests, or None when there were fewer than two.
     shortest_gap: float | None
@@ -74,7 +74,7 @@ class CrawlResult(TypedDict):
 
 
 class ToolResult(TypedDict):
-    """The content of one tool's committed results file."""
+    """Describe the measurements saved in one tool's results file."""
 
     version: str
     date: str

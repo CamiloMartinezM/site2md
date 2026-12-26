@@ -20,8 +20,7 @@ jobs:
             - name: Checkout code
               uses: actions/checkout@v4
 
-            # The importlib.metadata stubs for 3.10 to 3.13 are narrower than the runtime objects
-            # (PackageMetadata.get, read_text(encoding=...)), so type checking uses Python 3.14.
+            # Use the same interpreter as the documented full development environment.
             - name: Set up uv
               uses: astral-sh/setup-uv@v10.3.0
               with:
@@ -29,13 +28,26 @@ jobs:
                   activate-environment: true
 
             - name: Install dependencies
-              run: uv pip install -e . ruff mypy
+              run: uv pip install -e . -r requirements-dev.txt
 
             - name: Ruff check
-              run: ruff check
+              run: ruff check .
+
+            - name: Check Ruff formatting
+              run: ruff format --check .
+
+            # E501 exempts some lines ending in URLs and other unbroken strings.
+            - name: Enforce the 100-column limit on every Python line
+              run: |
+                  if git grep -nE '.{101}' -- '*.py'; then
+                      exit 1
+                  fi
 
             - name: Mypy
-              run: mypy src tests
+              run: mypy .
+
+            - name: Pyright
+              run: pyright
 
     tests:
         runs-on: ${{ matrix.os }}
@@ -68,14 +80,15 @@ jobs:
                   python-version: ${{ matrix.python-version }}
                   activate-environment: true
 
-            - name: Install the package
-              run: uv pip install --resolution ${{ matrix.resolution }} -e .
+            - name: Install the package and benchmark formatter
+              run: |
+                  uv pip install --resolution ${{ matrix.resolution }} -e .
+                  uv pip install ruff
 
             - name: Unittest
               run: python -m unittest discover -s tests
 
-            # On the Ubuntu runner Edge can't start its sandbox: AppArmor blocks the user namespaces it needs,
-            # and its setuid fallback isn't set up, so it aborts. Fix the runner; site2md keeps the sandbox on.
+            # Unblock Edge's user namespaces on Ubuntu so its sandbox stays enabled.
             - name: Allow the user namespaces that Edge's sandbox needs
               if: matrix.python-version == '3.14' && runner.os == 'Linux'
               run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -84,9 +97,14 @@ jobs:
             # browser tests also pass with it.
             - name: Unittest the browser tests with Edge
               if: matrix.python-version == '3.14'
-              run: python -m unittest tests.test_browser_build tests.test_browser_profile tests.test_executable_smoke
+              run: >-
+                  python -m unittest tests.test_browser_build tests.test_browser_profile
+                  tests.test_executable_smoke
               env:
-                  SITE2MD_BROWSER: ${{ runner.os == 'Windows' && 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' || '/opt/microsoft/msedge/msedge' }}
+                  SITE2MD_BROWSER: >-
+                      ${{ runner.os == 'Windows' &&
+                      'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' ||
+                      '/opt/microsoft/msedge/msedge' }}
 
     executable:
         runs-on: ${{ matrix.os }}
@@ -107,7 +125,11 @@ jobs:
 
             # The commands below are the ones in executable/README.md.
             - name: Build the executable
-              run: uv run --no-project --python 3.12 --with . --with-requirements executable/requirements.txt executable/build.py
+              run: >-
+                  uv run --no-project --python 3.12 --with .
+                  --with-requirements executable/requirements.txt executable/build.py
 
             - name: Smoke-test the executable
-              run: uv run --no-project --python 3.12 --with . --with pip executable/smoke.py dist/site2md
+              run: >-
+                  uv run --no-project --python 3.12 --with . --with pip
+                  executable/smoke.py dist/site2md

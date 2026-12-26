@@ -1,4 +1,4 @@
-"""Shared support for the tests of TeX formulas: pages built through the installed command, and extraction."""
+"""Build pages and inspect converted documents for the TeX formula tests."""
 
 from __future__ import annotations
 
@@ -20,10 +20,15 @@ class FormulaObserver:
     """Capture the converted document that the Extractor is given."""
 
     def __init__(self) -> None:
+        """Start with an empty list of observed documents."""
         self.documents: list[ConvertedDocument] = []
 
     def extract(self, document: ConvertedDocument) -> Extraction:
-        """Return one schema-valid record, so that the extraction succeeds."""
+        """Record the converted document and let extraction succeed.
+
+        Returns:
+            Extraction: A valid record with provenance pointing to the first node.
+        """
         self.documents.append(document)
         return Extraction(
             records=(
@@ -40,19 +45,15 @@ class FormulaObserver:
         )
 
 
-def read_document(markdown: str) -> ConvertedDocument:
-    """Return the document that an Extractor reads from this Markdown."""
-    observer = FormulaObserver()
-    with patch("site2md.extractors.countries.create_extractor", return_value=observer):
-        extract(markdown, "site2md.scrapethissite.countries")
-    return observer.documents[0]
-
-
 class PageBuildTestCase(InstalledCliTestCase):
     """Build one page through the installed command, from a local folder or from a remote URL."""
 
     def build_local(self, page: str) -> str:
-        """Build a folder with one page, and return the Markdown that it writes."""
+        """Build a local folder containing one HTML page.
+
+        Returns:
+            str: The Markdown written by the installed command.
+        """
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir) / "pages"
             root.mkdir()
@@ -65,7 +66,11 @@ class PageBuildTestCase(InstalledCliTestCase):
             return output.read_text(encoding="utf-8")
 
     def build_remote(self, page: str) -> tuple[str, str]:
-        """Build one remote page, and return its source URL and the Markdown that it writes."""
+        """Build a single HTML page on the loopback server.
+
+        Returns:
+            tuple[str, str]: The source URL and generated Markdown.
+        """
         routes = {"/page": (200, {"Content-Type": "text/html; charset=utf-8"}, page.encode())}
         with (
             RecordingServer(routes) as server,
@@ -79,3 +84,15 @@ class PageBuildTestCase(InstalledCliTestCase):
 
             self.assertEqual(result.returncode, 0, result.stderr)
             return f"{server.origin}/page", output.read_text(encoding="utf-8")
+
+
+def read_document(markdown: str) -> ConvertedDocument:
+    """Observe the document passed to an Extractor.
+
+    Returns:
+        ConvertedDocument: The converted document for the supplied Markdown.
+    """
+    observer = FormulaObserver()
+    with patch("site2md.extractors.countries.create_extractor", return_value=observer):
+        extract(markdown, "site2md.scrapethissite.countries")
+    return observer.documents[0]

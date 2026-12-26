@@ -1,4 +1,4 @@
-"""Create a tool's isolated uv environment, install it at its pinned version and measure the install."""
+"""Install a pinned tool in an isolated uv environment and measure its size."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ UV_HINT = "uv is not installed. See https://docs.astral.sh/uv/getting-started/in
 
 @dataclass(frozen=True)
 class Environment:
-    """A tool's environment: where it lives, its Python, and the variables its commands run with."""
+    """Keep the installation paths, Python version and variables used to run a tool."""
 
     directory: Path
     python: Path
@@ -35,20 +35,36 @@ class Environment:
 
 
 def _expand(text: str, values: Mapping[str, str]) -> str:
-    """Fill the `{name}` placeholders of a command or variable, naming an unknown one."""
+    """Expand placeholders in a command argument or environment variable.
+
+    Returns:
+        str: The text with all named values substituted.
+
+    Raises:
+        HarnessError: If a placeholder has no corresponding value.
+    """
     try:
         return text.format_map(values)
     except KeyError as error:
         raise HarnessError(f"unknown placeholder {error} in '{text}'") from error
 
 
-def _measure(directory: Path, venv: Path, python: Path, variables: Mapping[str, str]) -> tuple[str, InstallResult]:
-    """Return the Python version, and the size and packages of what the install put in place."""
+def _measure(
+    directory: Path, venv: Path, python: Path, variables: Mapping[str, str]
+) -> tuple[str, InstallResult]:
+    """Inspect the installation before running any setup commands.
+
+    Returns:
+        tuple[str, InstallResult]: Python version, package versions and installation size in bytes.
+    """
     completed = subprocess.run(
         [
             str(python),
             "-c",
-            "import platform, sysconfig; print(platform.python_version()); print(sysconfig.get_path('purelib'))",
+            (
+                "import platform, sysconfig; print(platform.python_version()); "
+                "print(sysconfig.get_path('purelib'))"
+            ),
         ],
         env=dict(variables),
         capture_output=True,
@@ -77,14 +93,22 @@ def _measure(directory: Path, venv: Path, python: Path, variables: Mapping[str, 
 
 
 def venv_program(venv: Path, name: str) -> Path:
-    """Return where a virtual environment keeps a console program: `Scripts/<name>.exe` on Windows, `bin/<name>` elsewhere."""
+    """Locate a console program in a virtual environment.
+
+    Returns:
+        Path: The expected executable path under Scripts on Windows or bin elsewhere.
+    """
     if sys.platform == "win32":
         return venv / "Scripts" / f"{name}.exe"
     return venv / "bin" / name
 
 
 def child_variables() -> dict[str, str]:
-    """Return the variables for every child process: all writes land in the cache, none leak in."""
+    """Isolate child processes from the active Python environment.
+
+    Returns:
+        dict[str, str]: Variables routing temporary files and uv caches to the benchmark cache.
+    """
     temporary = CACHE_DIRECTORY / "tmp"
     temporary.mkdir(parents=True, exist_ok=True)
     variables = {
@@ -95,7 +119,7 @@ def child_variables() -> dict[str, str]:
     variables.update(
         {
             "UV_CACHE_DIR": str(CACHE_DIRECTORY / "uv"),
-            # `uv tool run`, which formats the solutions, otherwise keeps a lock file in the user's uv folder.
+            # Keep the formatter's lock file out of the user's uv folder.
             "UV_TOOL_DIR": str(CACHE_DIRECTORY / "uv-tools"),
             # Copies, so the size on disk is the install's own and never shared with the cache.
             "UV_LINK_MODE": "copy",
@@ -111,23 +135,50 @@ def child_variables() -> dict[str, str]:
 
 
 def run_command(command: Sequence[str], *, variables: Mapping[str, str], cwd: Path) -> None:
-    """Run a command with its output on the console, and stop the harness if it fails."""
+    """Run a command with its output on the console.
+
+    Args:
+        command: Executable and arguments in order.
+        variables: Environment passed to the child process.
+        cwd: Working directory for the command.
+
+    Raises:
+        HarnessError: If the executable is missing or the command fails.
+    """
     try:
         completed = subprocess.run(command, env=dict(variables), cwd=cwd, check=False)
     except FileNotFoundError as error:
         raise HarnessError(f"cannot run '{command[0]}': {error}") from error
     if completed.returncode != 0:
-        raise HarnessError(f"command failed with exit status {completed.returncode}: {' '.join(command)}")
+        raise HarnessError(
+            f"command failed with exit status {completed.returncode}: {' '.join(command)}"
+        )
 
 
 def run_shell_command(command: str, *, variables: Mapping[str, str], cwd: Path) -> int:
-    """Run a command line through the platform shell, as hyperfine does, and return its exit status."""
-    # A shell is needed for `&&` and `>`. The line is a tool's own committed steps and the local server's URL.
+    """Run the tool's command with the same shell semantics as hyperfine.
+
+    Args:
+        command: Trusted benchmark steps containing the local server URL.
+        variables: Environment passed to the shell.
+        cwd: Working directory for the tool.
+
+    Returns:
+        int: The exit status reported by the shell.
+    """
+    # The trusted tool commands need a shell for && and output redirection.
     return subprocess.run(command, shell=True, env=dict(variables), cwd=cwd, check=False).returncode
 
 
 def fresh_directory(path: Path) -> Path:
-    """Return an empty folder at a path inside the cache, replacing whatever was there."""
+    """Replace a directory inside the benchmark cache.
+
+    Returns:
+        Path: The freshly created, empty directory.
+
+    Raises:
+        HarnessError: If the target lies outside the cache.
+    """
     # Validate before deleting: only something below the cache may go.
     if CACHE_DIRECTORY not in path.parents:
         raise HarnessError(f"refusing to replace {path}, which is outside the cache")
@@ -138,7 +189,14 @@ def fresh_directory(path: Path) -> Path:
 
 
 def find_program(name: str, hint: str) -> str:
-    """Return the path of a program on PATH, or stop with how to install it."""
+    """Look up a required program on PATH.
+
+    Returns:
+        str: The executable path selected by the system.
+
+    Raises:
+        HarnessError: If the program is missing, with a hint for installing it.
+    """
     path = shutil.which(name)
     if path is None:
         raise HarnessError(hint)
@@ -146,12 +204,30 @@ def find_program(name: str, hint: str) -> str:
 
 
 def path_programs(folders: Iterable[Path]) -> list[str]:
-    """Return the names of the programs in the folders that a tool puts first on PATH."""
-    return [file.name for folder in folders for file in folder.iterdir() if shutil.which(file.name, path=str(folder))]
+    """Inspect the folders a tool adds to PATH.
+
+    Returns:
+        list[str]: Executable filenames to check against the isolated installation.
+    """
+    return [
+        file.name
+        for folder in folders
+        for file in folder.iterdir()
+        if shutil.which(file.name, path=str(folder))
+    ]
 
 
 def check_programs(programs: Iterable[str], *, path: str, inside: Path) -> None:
-    """Stop the harness if a program resolves outside a folder, where the machine's copy would stand in."""
+    """Verify that each program comes from the isolated installation.
+
+    Args:
+        programs: Executables used by the solution.
+        path: Search path used for the benchmark.
+        inside: Directory that must contain each executable.
+
+    Raises:
+        HarnessError: If a program is missing or resolves outside the allowed directory.
+    """
     for program in programs:
         found = shutil.which(program, path=path)
         if found is None:
@@ -164,13 +240,21 @@ def check_programs(programs: Iterable[str], *, path: str, inside: Path) -> None:
 
 
 def install_tool(tool: Tool) -> tuple[Environment, InstallResult]:
-    """Create a fresh environment, install the tool, measure the install, then run its setup."""
+    """Install a pinned tool, measure it and run its setup commands.
+
+    Returns:
+        tuple[Environment, InstallResult]: Ready environment and measurements taken before setup.
+    """
     uv = find_program("uv", UV_HINT)
     directory = fresh_directory(CACHE_DIRECTORY / "envs" / tool.id)
     venv = directory / "venv"
     python = venv_program(venv, "python")
     variables = child_variables()
-    run_command([uv, "venv", "--no-config", "--python", PYTHON_VERSION, str(venv)], variables=variables, cwd=directory)
+    run_command(
+        [uv, "venv", "--no-config", "--python", PYTHON_VERSION, str(venv)],
+        variables=variables,
+        cwd=directory,
+    )
     values = {
         "python": str(python),
         "environment": str(directory),
@@ -190,7 +274,11 @@ def install_tool(tool: Tool) -> tuple[Environment, InstallResult]:
         run_command([_expand(part, values) for part in command], variables=variables, cwd=directory)
     variables = dict(variables)
     variables["PATH"] = os.pathsep.join(
-        [str(python.parent), *(str(directory / part) for part in tool.path), variables.get("PATH", "")]
+        [
+            str(python.parent),
+            *(str(directory / part) for part in tool.path),
+            variables.get("PATH", ""),
+        ]
     )
     variables.update({name: _expand(value, values) for name, value in (tool.env or {}).items()})
     return Environment(directory, python, venv, python_version, variables), install

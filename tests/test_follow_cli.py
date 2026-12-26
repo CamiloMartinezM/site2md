@@ -1,4 +1,4 @@
-"""Installed-command acceptance tests for one-hop follow mode."""
+"""Exercise one-hop follow mode through the installed command."""
 
 from __future__ import annotations
 
@@ -56,9 +56,10 @@ class FollowModeCliTests(InstalledCliTestCase):
                 f"<!-- Source: {server.origin}/second -->",
                 f"<!-- Source: {server.origin}/first -->",
             ]
-            self.assertEqual([markdown.index(source) for source in sources], sorted(
-                markdown.index(source) for source in sources
-            ))
+            self.assertEqual(
+                [markdown.index(source) for source in sources],
+                sorted(markdown.index(source) for source in sources),
+            )
             self.assertIn("Fetched 3; skipped 0; failed 0.", result.stdout)
 
     def test_follow_selector_union_uses_original_entry_html_and_base_url(self) -> None:
@@ -66,6 +67,7 @@ class FollowModeCliTests(InstalledCliTestCase):
 <a class="alpha" href="item?b=2&a=1#top" rel="nofollow">Alpha</a>
 <a class="beta" href="other">Beta</a>
 <a class="beta" href="item?b=2&a=1#details">Duplicate</a>
+<a class="alpha" href="#overview">Catalog overview</a>
 <div class="beta" href="ignored"><a href="nested">Not directly selected</a></div>
 <a class="alpha" href="https://example.invalid/external">External</a>
 </main></body></html>"""
@@ -83,6 +85,7 @@ class FollowModeCliTests(InstalledCliTestCase):
                 {"Content-Type": "text/html"},
                 b"<html><body><main><p>beta page</p></main></body></html>",
             ),
+            "/catalog/": (200, {"Content-Type": "text/html"}, b"<p>Overview</p>"),
         }
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "follow.md"
@@ -109,6 +112,7 @@ class FollowModeCliTests(InstalledCliTestCase):
                     "/robots.txt",
                     "/catalog/item?b=2&a=1",
                     "/catalog/other",
+                    "/catalog/",
                 ],
             )
             markdown = output.read_text(encoding="utf-8")
@@ -152,6 +156,7 @@ class FollowModeCliTests(InstalledCliTestCase):
         entry = b'<html><body><a href="/large">Large</a><a href="/later">Later</a></body></html>'
 
         def stream_large(handler: BaseHTTPRequestHandler) -> None:
+            """Stream an oversized page without advertising its length."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -223,9 +228,12 @@ class FollowModeCliTests(InstalledCliTestCase):
             self.assertIn("Fetched 1; skipped 1; failed 0.", result.stdout)
 
     def test_discarded_partial_bytes_still_consume_the_aggregate_budget(self) -> None:
-        entry = b'<html><body><a href="/per-page">Large</a><a href="/aggregate">Next</a></body></html>'
+        entry = (
+            b'<html><body><a href="/per-page">Large</a><a href="/aggregate">Next</a></body></html>'
+        )
 
         def stream_over_page_limit(handler: BaseHTTPRequestHandler) -> None:
+            """Stream an oversized page without advertising its length."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -361,6 +369,7 @@ class FollowModeCliTests(InstalledCliTestCase):
         request_times: list[float] = []
 
         def child(handler: BaseHTTPRequestHandler) -> None:
+            """Record the request time before serving the child page."""
             request_times.append(time.perf_counter())
             body = b"<html><body>allowed</body></html>"
             handler.send_response(200)
@@ -408,6 +417,7 @@ Request-rate: 2/3
         request_times: list[float] = []
 
         def child(handler: BaseHTTPRequestHandler) -> None:
+            """Record the request time before serving the child page."""
             request_times.append(time.perf_counter())
             body = b"<html><body>allowed</body></html>"
             handler.send_response(200)
@@ -489,7 +499,15 @@ Request-rate: 2/3
         hop_body = b"x" * (700 * 1024)
 
         def redirect(location: str) -> Callable[[BaseHTTPRequestHandler], None]:
+            """Build a timed redirect for one hop.
+
+            Returns:
+                Callable[[BaseHTTPRequestHandler], None]: A handler that records the request time
+                    and redirects to the given location.
+            """
+
             def respond(handler: BaseHTTPRequestHandler) -> None:
+                """Record the request time and send the redirect with its body."""
                 request_times.append(time.perf_counter())
                 handler.send_response(302)
                 handler.send_header("Location", location)
@@ -541,6 +559,7 @@ Request-rate: 2/3
         entry = b'<html><body><a href="/redirect">Redirect</a></body></html>'
 
         def oversized_redirect(handler: BaseHTTPRequestHandler) -> None:
+            """Send a redirect with an oversized body and no Content-Length."""
             handler.send_response(302)
             handler.send_header("Location", "/final")
             handler.end_headers()
@@ -647,17 +666,21 @@ Request-rate: 2/3
             ),
         }
         for name, robots_response in cases.items():
-            with self.subTest(name=name), RecordingServer(
-                {
-                    "/entry": (200, {"Content-Type": "text/html"}, entry),
-                    "/robots.txt": robots_response,
-                    "/child": (
-                        200,
-                        {"Content-Type": "text/html"},
-                        b"<html><body>child</body></html>",
-                    ),
-                }
-            ) as server, tempfile.TemporaryDirectory() as temp_dir:
+            with (
+                self.subTest(name=name),
+                RecordingServer(
+                    {
+                        "/entry": (200, {"Content-Type": "text/html"}, entry),
+                        "/robots.txt": robots_response,
+                        "/child": (
+                            200,
+                            {"Content-Type": "text/html"},
+                            b"<html><body>child</body></html>",
+                        ),
+                    }
+                ) as server,
+                tempfile.TemporaryDirectory() as temp_dir,
+            ):
                 output = Path(temp_dir) / "robots.md"
 
                 result = self.run_site2md(
@@ -683,6 +706,7 @@ Request-rate: 2/3
         entry = b'<html><body><a href="/good">Good</a><a href="/large">Large</a></body></html>'
 
         def stream_large(handler: BaseHTTPRequestHandler) -> None:
+            """Stream an oversized page without advertising its length."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -749,6 +773,7 @@ Request-rate: 2/3
 
     def test_keep_temp_retains_index_for_fatal_partial_entry_retrieval(self) -> None:
         def stream_entry(handler: BaseHTTPRequestHandler) -> None:
+            """Stream an oversized entry page until the client closes the connection."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -759,9 +784,10 @@ Request-rate: 2/3
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-        with RecordingServer(
-            {"/entry": stream_entry}
-        ) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/entry": stream_entry}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "entry-failure.md"
             output.write_text("previous", encoding="utf-8")
 
@@ -1020,7 +1046,9 @@ remote_build.convert_remote_page_to_markdown = convert
             )
 
             self.assertEqual(build_result.returncode, 0, build_result.stdout + build_result.stderr)
-            self.assertEqual(extract_result.returncode, 0, extract_result.stdout + extract_result.stderr)
+            self.assertEqual(
+                extract_result.returncode, 0, extract_result.stdout + extract_result.stderr
+            )
             payload = json.loads(extract_result.stdout)
             self.assertEqual(
                 [record["value"]["name"] for record in payload["records"]],

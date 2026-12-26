@@ -40,6 +40,9 @@ _Avoid_: Crawl quota, download allowance
 An HTML document fetched from a URL, or read from a browser that has run its scripts, together with its final source URL, which provides the base for resolving relative links.
 _Avoid_: Downloaded file, scraped page
 
+**HTML extractor**:
+A source-specific interpretation of a **Remote page** that can use its original structure and attributes, including details absent from the **Converted document**.
+
 **Intermediate page**:
 A page that a redirect leads to in front of the page that was requested, such as a sign-in page, a consent page or a browser check. It is recognised by a parameter of its final URL whose percent-decoded value is the requested URL, or the requested URL's path with its query. An entry page that ends at one fails the build, a child that ends at one gives a warning and counts as failed, and the page is never converted.
 _Avoid_: Login page, interstitial, redirect page
@@ -53,11 +56,11 @@ A folder that `--browser-profile` names for the browser to use as its profile in
 _Avoid_: Cookie jar, saved login, session folder
 
 **Converted document**:
-The Markdown output of site conversion and the complete source from which structured records are extracted.
+The Markdown output of site conversion and the complete input to an **Extractor**.
 _Avoid_: Raw scrape, parsed page
 
 **Extractor**:
-A source-specific interpretation that derives structured records from a converted document.
+A source-specific interpretation that derives structured **Records** from a **Converted document**.
 _Avoid_: Parser, scraper
 
 **Extractor provider**:

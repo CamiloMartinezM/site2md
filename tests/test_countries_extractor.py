@@ -1,4 +1,4 @@
-"""Behavior tests for the built-in Scrape This Site countries Extractor."""
+"""Test the built-in Scrape This Site countries Extractor."""
 
 from __future__ import annotations
 
@@ -18,19 +18,31 @@ class CountriesExtractorTests(unittest.TestCase):
     """Exercise country extraction through caller-facing operations."""
 
     def fixture(self, name: str) -> str:
-        """Return one independently authored country fixture."""
+        """Read a hand-written countries fixture.
+
+        Returns:
+            str: The fixture's UTF-8 Markdown.
+        """
         return (FIXTURES / name).read_text(encoding="utf-8")
 
     def assert_fixture_fails(self, name: str) -> ExtractionError:
-        """Return the structured failure from one drift fixture."""
+        """Verify that a changed page fails extraction.
+
+        Returns:
+            ExtractionError: The structured error raised for the fixture.
+        """
         with self.assertRaises(ExtractionError) as raised:
             extract(self.fixture(name), EXTRACTOR_ID)
         return raised.exception
 
     def country_schema(self) -> dict[str, object]:
-        """Return the JSON-native built-in country collection schema."""
+        """Read the built-in countries schema from the Extractor listing.
+
+        Returns:
+            dict[str, object]: The country collection schema as JSON-compatible values.
+        """
         info = next(item for item in list_extractors() if item.id == EXTRACTOR_ID)
-        return json.loads(json.dumps(info.record_schema))
+        return dict(info.record_schema)
 
     def test_valid_fixture_normalizes_complete_records_and_warns_on_order(self) -> None:
         result = extract(self.fixture("valid.md"), EXTRACTOR_ID)
@@ -67,9 +79,7 @@ class CountriesExtractorTests(unittest.TestCase):
         self.assertNotIn("Routine footer", covered)
 
     def test_unexpected_label_warns_without_changing_record(self) -> None:
-        payload = json.loads(
-            extract(self.fixture("unexpected-label.md"), EXTRACTOR_ID).to_json()
-        )
+        payload = json.loads(extract(self.fixture("unexpected-label.md"), EXTRACTOR_ID).to_json())
 
         self.assertEqual(
             payload["records"][0]["value"],

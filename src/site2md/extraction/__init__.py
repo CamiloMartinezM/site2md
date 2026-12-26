@@ -1,4 +1,4 @@
-"""Caller-facing structured extraction operation."""
+"""Discover installed Extractors and validate records extracted from Markdown."""
 
 from __future__ import annotations
 
@@ -21,8 +21,10 @@ import marko
 from jsonschema import (  # type: ignore[import-untyped]
     Draft202012Validator,
     SchemaError,
+    ValidationError,
 )
 from marko.element import Element
+from marko.inline import InlineElement
 from packaging.version import InvalidVersion, Version
 
 from site2md._formulas import FORMULA
@@ -31,7 +33,7 @@ from site2md.extractors.v1 import (
     ConvertedDocument,
     Diagnostic,
     Extraction,
-    Extractor,
+    JsonValue,
     Node,
     RecordCandidate,
     SourceSection,
@@ -40,14 +42,10 @@ from site2md.extractors.v1 import (
 
 ENTRY_POINT_GROUP = "site2md.extractors.v1"
 MANIFEST_NAME = "provider-manifest-v1.json"
-SOURCE_MARKER = re.compile(
-    r"^[ \t]{0,3}<!-- Source: (?P<source>.+?) -->[ \t]*(?:\r\n|\r|\n)?$"
-)
-ENTITY_REFERENCE = re.compile(
-    r"&(?:#[xX][0-9A-Fa-f]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{1,31});"
-)
+SOURCE_MARKER = re.compile(r"^[ \t]{0,3}<!-- Source: (?P<source>.+?) -->[ \t]*(?:\r\n|\r|\n)?$")
+ENTITY_REFERENCE = re.compile(r"&(?:#[xX][0-9A-Fa-f]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{1,31});")
 LINE_ENDING = re.compile(r"\r\n?|\n")
-# What Marko reads differently from the document: each becomes one line feed or replacement character.
+# Marko replaces each match with one line feed or replacement character.
 NORMALIZED_CHARACTERS = re.compile(r"\r\n?|\f|\x00")
 EXTRACTOR_ID = re.compile(r"^[a-z0-9]+(?:[.-][a-z0-9]+)+$")
 SEMANTIC_VERSION = re.compile(
@@ -109,8 +107,8 @@ NODE_KINDS = {
 }
 
 
-class Formula(marko.inline.InlineElement):
-    """A TeX formula, which Markdown has no syntax for: Marko reads it as one text node, as written."""
+class Formula(InlineElement):
+    """Preserve each TeX formula as a single verbatim Marko text node."""
 
     # The priority of a code span, so that a code span that starts first keeps its text.
     priority = 7
@@ -119,9 +117,14 @@ class Formula(marko.inline.InlineElement):
 
 
 class _FormulaFirstParser(marko.Parser):
-    """A parser that tries Formula first, so that a formula opened by a backslash wins over the escape there."""
+    """Match TeX formulas before Markdown backslash escapes."""
 
     def add_element(self, element: type[Element]) -> None:
+        """Register a Markdown element and give TeX priority over backslash escapes.
+
+        Args:
+            element: Marko element class to register.
+        """
         super().add_element(element)
         if element is Formula:
             others = {
@@ -131,7 +134,7 @@ class _FormulaFirstParser(marko.Parser):
 
 
 class ExtractionError(Exception):
-    """A structured failure while resolving or running an Extractor."""
+    """Report a structured failure while resolving or running an Extractor."""
 
     def __init__(
         self,
@@ -141,6 +144,14 @@ class ExtractionError(Exception):
         diagnostics: tuple[Diagnostic, ...] = (),
         providers: tuple[str, ...] = (),
     ) -> None:
+        """Record a failed Extractor operation with its diagnostics.
+
+        Args:
+            code: Stable error identifier.
+            message: Human-readable cause.
+            diagnostics: Ordered provider or validation errors, defaulting to the supplied cause.
+            providers: Names and versions of providers claiming the same ID.
+        """
         super().__init__(message)
         self.code = code
         self.diagnostics = diagnostics or (
@@ -151,7 +162,7 @@ class ExtractionError(Exception):
 
 @dataclass(frozen=True)
 class ExtractorInfo:
-    """Static information about one installed Extractor declaration."""
+    """Describe one installed Extractor without importing provider code."""
 
     id: str
     status: Literal["available", "conflict", "unavailable"]
@@ -160,25 +171,26 @@ class ExtractorInfo:
     implementation_version: str | None
     record_schema_id: str | None
     record_schema_version: str | None
-    record_schema: Mapping[str, Any]
+    record_schema: Mapping[str, JsonValue]
     detail: str
 
 
 @dataclass(frozen=True)
 class _DiscoveredExtractor:
-    """Internal static discovery record retaining its lazy entry point."""
+    """Keep discovery metadata and an unloaded provider entry point together."""
 
     info: ExtractorInfo
     provider: Distribution
     entry_point: EntryPoint | None
-    declaration: Mapping[str, Any] | None
+    declaration: Mapping[str, JsonValue] | None
     failure_code: str | None = None
 
 
 @dataclass(frozen=True)
 class ExtractionResult:
-    """A validated extraction result with deterministic JSON serialization."""
+    """Store validated records and provide deterministic JSON serialization."""
 
+    # Field shapes vary by key and provider. The result schema defines the public envelope.
     payload: Mapping[str, Any]
 
     def __post_init__(self) -> None:
@@ -186,18 +198,37 @@ class ExtractionResult:
         object.__setattr__(self, "payload", _freeze_json_value(self.payload))
 
     def to_json(self) -> str:
-        """Serialize the result deterministically as JSON."""
+        """Serialize the result deterministically as JSON.
+
+        Returns:
+            str: The complete indented JSON document with a trailing newline.
+        """
         return _dump_json(self.payload)
 
     def values_to_json(self) -> str:
-        """Serialize only the record values, in record order, as to_json does."""
+        """Serialize only the record values.
+
+        Returns:
+            str: A JSON array in record order, with the same formatting as the full result.
+        """
         return _dump_json([record["value"] for record in self.payload["records"]])
 
 
-def _selected_extractor(
-    extractor_id: str, *, entry_points_only: bool
-) -> _DiscoveredExtractor:
-    """Resolve one exact, statically valid, unambiguous Extractor."""
+def _selected_extractor(extractor_id: str, *, entry_points_only: bool) -> _DiscoveredExtractor:
+    """Resolve one exact, statically valid, unambiguous Extractor.
+
+    Args:
+        extractor_id: Exact provider-qualified Extractor ID.
+        entry_points_only: Skip distributions without an Extractor entry point, including any with
+            only a manifest.
+
+    Returns:
+        _DiscoveredExtractor: The sole available provider declaration and its unloaded entry
+            point.
+
+    Raises:
+        ExtractionError: If the ID is unknown, conflicting or unavailable.
+    """
     if EXTRACTOR_ID.fullmatch(extractor_id) is None:
         raise ExtractionError(
             "site2md.extractor_unknown",
@@ -233,13 +264,16 @@ def _selected_extractor(
     return selected
 
 
-def _discover_extractors(
-    *, entry_points_only: bool = False
-) -> tuple[_DiscoveredExtractor, ...]:
+def _discover_extractors(*, entry_points_only: bool = False) -> tuple[_DiscoveredExtractor, ...]:
     """Inspect installed distribution metadata without importing provider code.
 
-    With ``entry_points_only``, a distribution that declares no Extractor entry point is
-    skipped before its installed-file list is read, even if it ships a provider manifest.
+    Args:
+        entry_points_only: Skip distributions without an Extractor entry point, including any with
+            only a manifest.
+
+    Returns:
+        tuple[_DiscoveredExtractor, ...]: Declarations in stable order with duplicate IDs marked
+            as conflicts.
     """
     discovered: list[_DiscoveredExtractor] = []
     for provider in distributions():
@@ -257,9 +291,7 @@ def _discover_extractors(
             continue
         try:
             manifest_files = tuple(
-                file
-                for file in provider.files or ()
-                if Path(str(file)).name == MANIFEST_NAME
+                file for file in provider.files or () if Path(str(file)).name == MANIFEST_NAME
             )
         except Exception as cause:
             manifest_files = ()
@@ -302,14 +334,27 @@ def _discover_extractors(
 
 def _inspect_provider(
     provider: Distribution,
-    entry_points: tuple[EntryPoint, ...],
-    manifest_files: tuple[PackagePath, ...],
-    metadata_errors: list[str],
+    entry_points: Sequence[EntryPoint],
+    manifest_files: Sequence[PackagePath],
+    metadata_errors: Sequence[str],
 ) -> list[_DiscoveredExtractor]:
-    """Validate one provider's static manifest against its entry points."""
+    """Validate one provider's static manifest against its entry points.
+
+    Args:
+        provider: Installed distribution under inspection.
+        entry_points: Extractor entry points advertised by this distribution.
+        manifest_files: Files matching the provider manifest name.
+        metadata_errors: Problems encountered while reading distribution metadata.
+
+    Returns:
+        list[_DiscoveredExtractor]: Discovery records including reasons unavailable Extractors
+            cannot run.
+    """
     errors = list(metadata_errors)
     try:
-        provider_name = provider.metadata.get("Name")
+        provider_name = provider.metadata["Name"]
+    except KeyError:
+        provider_name = None
     except Exception as cause:
         provider_name = None
         errors.append(f"provider distribution metadata could not be read: {cause}")
@@ -324,23 +369,23 @@ def _inspect_provider(
     if not provider_version:
         provider_version = "<unknown version>"
         errors.append("provider distribution version is missing")
-    declarations: list[Mapping[str, Any]] = []
+    declarations: list[Mapping[str, JsonValue]] = []
 
     if len(manifest_files) != 1:
         errors.append(f"provider must contain exactly one {MANIFEST_NAME}")
     else:
         try:
-            manifest_path = provider.locate_file(manifest_files[0])
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = json.loads(manifest_files[0].read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as cause:
             errors.append(f"provider manifest could not be read: {cause}")
         else:
             if not isinstance(manifest, Mapping):
                 errors.append("provider manifest must be a JSON object")
             else:
-                if type(manifest.get("manifest_version")) is not int or manifest.get(
-                    "manifest_version"
-                ) != 1:
+                if (
+                    type(manifest.get("manifest_version")) is not int
+                    or manifest.get("manifest_version") != 1
+                ):
                     errors.append("provider manifest does not use manifest version 1")
                 raw_declarations = manifest.get("extractors")
                 if not isinstance(raw_declarations, list) or not raw_declarations:
@@ -372,25 +417,15 @@ def _inspect_provider(
     for extractor_id in ids:
         extractor_errors = list(errors)
         if EXTRACTOR_ID.fullmatch(extractor_id) is None:
-            extractor_errors.append(
-                "Extractor ID must be lowercase and provider-qualified"
-            )
+            extractor_errors.append("Extractor ID must be lowercase and provider-qualified")
         matching_declarations = [
-            declaration
-            for declaration in declarations
-            if declaration.get("id") == extractor_id
+            declaration for declaration in declarations if declaration.get("id") == extractor_id
         ]
         matching_entry_points = [
-            entry_point
-            for entry_point in entry_points
-            if entry_point.name == extractor_id
+            entry_point for entry_point in entry_points if entry_point.name == extractor_id
         ]
-        declaration = (
-            matching_declarations[0] if len(matching_declarations) == 1 else None
-        )
-        entry_point = (
-            matching_entry_points[0] if len(matching_entry_points) == 1 else None
-        )
+        declaration = matching_declarations[0] if len(matching_declarations) == 1 else None
+        entry_point = matching_entry_points[0] if len(matching_entry_points) == 1 else None
         failure_code = "site2md.extractor_unavailable"
         if declaration is not None:
             declaration_errors, unsupported = _declaration_errors(declaration)
@@ -398,12 +433,10 @@ def _inspect_provider(
             if unsupported and len(declaration_errors) == 1 and not errors:
                 failure_code = "site2md.extractor_unsupported"
         if entry_point is None:
-            extractor_errors.append(
-                "Extractor must have exactly one matching entry point"
-            )
+            extractor_errors.append("Extractor must have exactly one matching entry point")
 
-        implementation_version, schema_id, schema_version, schema = (
-            _declaration_information(declaration)
+        implementation_version, schema_id, schema_version, schema = _declaration_information(
+            declaration
         )
         status: Literal["available", "unavailable"] = (
             "unavailable" if extractor_errors else "available"
@@ -432,9 +465,17 @@ def _inspect_provider(
 
 
 def _declaration_errors(
-    declaration: Mapping[str, Any],
+    declaration: Mapping[str, JsonValue],
 ) -> tuple[list[str], bool]:
-    """Return static shape and interface errors for one declaration."""
+    """Check the interface, implementation version and record schema.
+
+    Args:
+        declaration: Extractor metadata from the provider manifest.
+
+    Returns:
+        tuple[list[str], bool]: Validation messages and whether the interface version is
+            unsupported.
+    """
     errors: list[str] = []
     interface_version = declaration.get("interface_version")
     unsupported = type(interface_version) is int and interface_version != 1
@@ -458,16 +499,21 @@ def _declaration_errors(
     return errors, unsupported
 
 
-def _record_schema_errors(record_schema: Mapping[str, Any]) -> list[str]:
-    """Return identity, version, and self-contained schema errors."""
+def _record_schema_errors(record_schema: Mapping[str, JsonValue]) -> list[str]:
+    """Check the record schema and its declared identity.
+
+    Args:
+        record_schema: Schema declaration including its ID, version and JSON Schema document.
+
+    Returns:
+        list[str]: Issues with the identity, version, references or schema definition.
+    """
     errors: list[str] = []
     schema_id = record_schema.get("id")
     if not isinstance(schema_id, str) or not _absolute_uri(schema_id):
         errors.append("record schema ID must be a stable absolute URI")
     schema_version = record_schema.get("version")
-    if not isinstance(schema_version, str) or SEMANTIC_VERSION.fullmatch(
-        schema_version
-    ) is None:
+    if not isinstance(schema_version, str) or SEMANTIC_VERSION.fullmatch(schema_version) is None:
         errors.append("record schema version must follow semantic versioning")
     schema = record_schema.get("schema")
     if not isinstance(schema, Mapping):
@@ -488,24 +534,40 @@ def _record_schema_errors(record_schema: Mapping[str, Any]) -> list[str]:
     if reference_error is not None:
         errors.append(reference_error)
     try:
-        Draft202012Validator.check_schema(_json_native(schema))
+        Draft202012Validator.check_schema(schema)
     except SchemaError as cause:
         errors.append(f"record schema is invalid: {cause.message}")
     return errors
 
 
 def _absolute_uri(value: str) -> bool:
-    """Return whether a value is an absolute URI without a fragment."""
+    """Check whether a schema ID is an absolute URI.
+
+    Args:
+        value: Candidate schema identifier.
+
+    Returns:
+        bool: True when the URI has a scheme and no fragment.
+    """
     parsed = urlsplit(value)
     return bool(parsed.scheme) and not parsed.fragment
 
 
 def _schema_reference_error(
-    root: Mapping[str, Any],
-    value: Any,
-    resource_root: Mapping[str, Any] | None = None,
+    root: Mapping[str, JsonValue],
+    value: JsonValue,
+    resource_root: Mapping[str, JsonValue] | None = None,
 ) -> str | None:
-    """Return the first external or unresolved schema-reference error."""
+    """Check references within each JSON Schema resource.
+
+    Args:
+        root: Top-level schema document.
+        value: Current schema or child value.
+        resource_root: Current resource for resolving local references.
+
+    Returns:
+        str | None: The first external or unresolved reference error, or None if all resolve.
+    """
     if not isinstance(value, Mapping):
         return None
     if resource_root is None:
@@ -527,20 +589,31 @@ def _schema_reference_error(
     return None
 
 
-def _local_reference_exists(resource_root: Mapping[str, Any], reference: str) -> bool:
-    """Return whether a local JSON Pointer or anchor resolves in the schema."""
+def _local_reference_exists(resource_root: Mapping[str, JsonValue], reference: str) -> bool:
+    """Resolve a local JSON Pointer or anchor in a schema.
+
+    Args:
+        resource_root: Schema resource in which to search.
+        reference: Local URI reference beginning with a hash.
+
+    Returns:
+        bool: True if the reference identifies the root, a valid path or a declared anchor.
+    """
     fragment = unquote(reference[1:])
     if not fragment:
         return True
     if fragment.startswith("/"):
-        current: Any = resource_root
+        current: JsonValue = resource_root
         for encoded_part in fragment[1:].split("/"):
             part = encoded_part.replace("~1", "/").replace("~0", "~")
             if isinstance(current, Mapping) and part in current:
                 current = current[part]
-            elif isinstance(current, Sequence) and not isinstance(
-                current, (str, bytes, bytearray)
-            ) and part.isdigit() and int(part) < len(current):
+            elif (
+                isinstance(current, Sequence)
+                and not isinstance(current, (str, bytes, bytearray))
+                and part.isdigit()
+                and int(part) < len(current)
+            ):
                 current = current[int(part)]
             else:
                 return False
@@ -549,11 +622,20 @@ def _local_reference_exists(resource_root: Mapping[str, Any], reference: str) ->
 
 
 def _contains_schema_anchor(
-    value: Any,
+    value: JsonValue,
     anchor: str,
-    resource_root: Mapping[str, Any],
+    resource_root: Mapping[str, JsonValue],
 ) -> bool:
-    """Return whether a schema tree declares one static or dynamic anchor."""
+    """Search the current schema resource for an anchor.
+
+    Args:
+        value: Current schema or child value.
+        anchor: Decoded anchor name.
+        resource_root: Resource whose nested schemas may declare the anchor.
+
+    Returns:
+        bool: True if a static or dynamic anchor matches within this resource.
+    """
     if not isinstance(value, Mapping):
         return False
     if value is not resource_root and "$id" in value:
@@ -561,22 +643,26 @@ def _contains_schema_anchor(
     if value.get("$anchor") == anchor or value.get("$dynamicAnchor") == anchor:
         return True
     return any(
-        _contains_schema_anchor(nested, anchor, resource_root)
-        for nested in _schema_children(value)
+        _contains_schema_anchor(nested, anchor, resource_root) for nested in _schema_children(value)
     )
 
 
-def _schema_children(schema: Mapping[str, Any]) -> tuple[Any, ...]:
-    """Return only values that Draft 2020-12 defines as child schemas."""
-    children: list[Any] = []
+def _schema_children(schema: Mapping[str, JsonValue]) -> tuple[JsonValue, ...]:
+    """Collect values under Draft 2020-12 child schema keywords.
+
+    Args:
+        schema: Schema whose immediate children to inspect.
+
+    Returns:
+        tuple[JsonValue, ...]: Direct child schemas without unrelated annotation values.
+    """
+    children: list[JsonValue] = []
     for keyword in SCHEMA_VALUE_KEYWORDS:
         if keyword in schema:
             children.append(schema[keyword])
     for keyword in SCHEMA_ARRAY_KEYWORDS:
         value = schema.get(keyword)
-        if isinstance(value, Sequence) and not isinstance(
-            value, (str, bytes, bytearray)
-        ):
+        if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
             children.extend(value)
     for keyword in SCHEMA_MAPPING_KEYWORDS:
         value = schema.get(keyword)
@@ -586,9 +672,18 @@ def _schema_children(schema: Mapping[str, Any]) -> tuple[Any, ...]:
 
 
 def _declaration_information(
-    declaration: Mapping[str, Any] | None,
-) -> tuple[str | None, str | None, str | None, Mapping[str, Any]]:
-    """Extract public listing fields from one declaration when present."""
+    declaration: Mapping[str, JsonValue] | None,
+) -> tuple[str | None, str | None, str | None, Mapping[str, JsonValue]]:
+    """Extract public listing fields from one declaration when present.
+
+    Args:
+        declaration: Manifest entry, or None if no unique declaration was found.
+
+    Returns:
+        tuple[str | None, str | None, str | None, Mapping[str, JsonValue]]: Implementation
+            version, schema ID, schema version and schema, using None or an empty mapping for
+            missing fields.
+    """
     if declaration is None:
         return None, None, None, {}
     implementation_version = declaration.get("implementation_version")
@@ -612,7 +707,14 @@ def _declaration_information(
 
 
 def _discovery_sort_key(extractor: _DiscoveredExtractor) -> tuple[str, str, str]:
-    """Return the stable ordering key for public Extractor information."""
+    """Order Extractors consistently across installations.
+
+    Args:
+        extractor: Discovery record to sort.
+
+    Returns:
+        tuple[str, str, str]: Extractor ID, case-folded distribution name and provider version.
+    """
     return (
         extractor.info.id,
         extractor.info.provider_distribution.casefold(),
@@ -620,10 +722,16 @@ def _discovery_sort_key(extractor: _DiscoveredExtractor) -> tuple[str, str, str]
     )
 
 
-def _converted_document(
-    markdown: str, line_starts: Sequence[int]
-) -> ConvertedDocument:
-    """Translate Marko output into provider-facing site2md nodes."""
+def _converted_document(markdown: str, line_starts: Sequence[int]) -> ConvertedDocument:
+    """Translate Marko output into provider-facing site2md nodes.
+
+    Args:
+        markdown: Original Markdown before line-ending normalization.
+        line_starts: Starting offsets of lines in the original Markdown.
+
+    Returns:
+        ConvertedDocument: A document divided at source markers, with spans in the original text.
+    """
     normalized, original_offsets = _normalize_markdown(markdown)
     formulas = marko.MarkoExtension(parser_mixins=[_FormulaFirstParser], elements=[Formula])
     marko_document = marko.Markdown(extensions=["gfm", formulas]).parse(normalized)
@@ -651,13 +759,21 @@ def _converted_document(
 
     sections = tuple(
         SourceSection(source=source, nodes=tuple(nodes))
-        for source, nodes in zip(section_sources, section_nodes)
+        for source, nodes in zip(section_sources, section_nodes, strict=True)
     )
     return ConvertedDocument(sections=sections, _markdown=markdown)
 
 
 def _normalize_markdown(markdown: str) -> tuple[str, tuple[int, ...]]:
-    """Normalize Marko input while retaining normalized-to-original offsets."""
+    """Normalize line endings and NUL characters for Marko.
+
+    Args:
+        markdown: Original Markdown before line-ending normalization.
+
+    Returns:
+        tuple[str, tuple[int, ...]]: Normalized text and its original offsets, including the end
+            of the document.
+    """
     # Only line endings and NUL change, so the text between them is copied a run at a time.
     normalized: list[str] = []
     original_offsets: list[int] = []
@@ -674,25 +790,43 @@ def _normalize_markdown(markdown: str) -> tuple[str, tuple[int, ...]]:
 
 
 def _source_marker(
-    markdown: str, original_offsets: tuple[int, ...], marko_node: object
+    markdown: str, original_offsets: Sequence[int], marko_node: object
 ) -> str | None:
-    """Return a standalone source marker's attributed source, if present."""
+    """Read source attribution from a standalone HTML comment.
+
+    Args:
+        markdown: Original Markdown before line-ending normalization.
+        original_offsets: Mapping from normalized character offsets to original offsets.
+        marko_node: Candidate block from Marko.
+
+    Returns:
+        str | None: The attributed source or None if the block is not a source marker.
+    """
     if type(marko_node).__name__ != "HTMLBlock":
         return None
+    # Marko supplies source offsets at parse time but omits them from the base element type.
     start, end = cast(PositionedMarkoNode, marko_node).source_span
-    match = SOURCE_MARKER.fullmatch(
-        markdown[original_offsets[start] : original_offsets[end]]
-    )
+    match = SOURCE_MARKER.fullmatch(markdown[original_offsets[start] : original_offsets[end]])
     return match.group("source") if match else None
 
 
 def _owned_node(
     line_starts: Sequence[int],
-    original_offsets: tuple[int, ...],
+    original_offsets: Sequence[int],
     marko_node: object,
     section_index: int,
 ) -> Node:
-    """Recursively translate one Marko node to a stable owned node."""
+    """Translate a Marko subtree into provider-visible nodes.
+
+    Args:
+        line_starts: Starting offsets of lines in the original Markdown.
+        original_offsets: Mapping from normalized character offsets to original offsets.
+        marko_node: Source-mapped element from the Markdown tree.
+        section_index: Zero-based index of the owning source section.
+
+    Returns:
+        Node: A node with semantic text, attributes, children and original source coordinates.
+    """
     node_type = type(marko_node).__name__
     kind = NODE_KINDS.get(node_type, "unknown")
     raw_children = getattr(marko_node, "children", ())
@@ -717,7 +851,7 @@ def _owned_node(
     else:
         children = ()
         text = ""
-    attributes: dict[str, Any] = {}
+    attributes: dict[str, JsonValue] = {}
     level = getattr(marko_node, "level", None)
     if isinstance(level, int):
         attributes["level"] = level
@@ -733,9 +867,7 @@ def _owned_node(
     if isinstance(checked, bool):
         attributes["checked"] = checked
     if node_type in {"Link", "AutoLink", "Url", "Image"}:
-        attributes["destination"] = _decode_entities(
-            str(getattr(marko_node, "dest", ""))
-        )
+        attributes["destination"] = _decode_entities(str(getattr(marko_node, "dest", "")))
         title = getattr(marko_node, "title", None)
         if isinstance(title, str) and title:
             attributes["title"] = _decode_entities(title)
@@ -748,6 +880,7 @@ def _owned_node(
         alignment = getattr(marko_node, "align", None)
         if isinstance(alignment, str):
             attributes["alignment"] = alignment
+    # Marko supplies source offsets at parse time but omits them from the base element type.
     start, end = cast(PositionedMarkoNode, marko_node).source_span
     return Node(
         kind=kind,
@@ -765,7 +898,14 @@ def _owned_node(
 
 
 def _code_text(raw_children: object) -> str:
-    """Return the semantic text stored by a Marko code block."""
+    """Read the literal contents of a Marko code block.
+
+    Args:
+        raw_children: Child collection supplied by Marko.
+
+    Returns:
+        str: Code text without the fence, or an empty string if no text is present.
+    """
     if isinstance(raw_children, list) and len(raw_children) == 1:
         text = getattr(raw_children[0], "children", "")
         if isinstance(text, str):
@@ -774,7 +914,15 @@ def _code_text(raw_children: object) -> str:
 
 
 def _node_text(node_type: str, text: str) -> str:
-    """Return semantic leaf text without Markdown escape or entity syntax."""
+    """Translate a leaf into the text visible to an Extractor.
+
+    Args:
+        node_type: Marko element class name.
+        text: Original leaf contents.
+
+    Returns:
+        str: A newline for breaks, decoded prose for text or the unchanged literal contents.
+    """
     if node_type == "LineBreak":
         return "\n"
     if node_type in {"RawText", "Literal"}:
@@ -783,12 +931,26 @@ def _node_text(node_type: str, text: str) -> str:
 
 
 def _decode_entities(text: str) -> str:
-    """Decode complete, defined CommonMark entity references in text."""
+    """Decode complete, defined CommonMark entity references in text.
+
+    Args:
+        text: Markdown prose or an HTML attribute value.
+
+    Returns:
+        str: Text with known references replaced and unknown references preserved.
+    """
     return ENTITY_REFERENCE.sub(_decode_entity, text)
 
 
 def _decode_entity(match: re.Match[str]) -> str:
-    """Decode one complete CommonMark entity reference when it is defined."""
+    """Decode one complete CommonMark entity reference when it is defined.
+
+    Args:
+        match: Numeric or named entity including its terminating semicolon.
+
+    Returns:
+        str: Decoded characters or the original unknown reference.
+    """
     reference = match.group()
     if reference.startswith("&#"):
         return html.unescape(reference)
@@ -797,12 +959,23 @@ def _decode_entity(match: re.Match[str]) -> str:
 
 def _source_span(
     line_starts: Sequence[int],
-    original_offsets: tuple[int, ...],
+    original_offsets: Sequence[int],
     section_index: int,
     normalized_start: int,
     normalized_end: int,
 ) -> SourceSpan:
-    """Create a source span from Marko's original-content offsets."""
+    """Map normalized offsets to an original source range.
+
+    Args:
+        line_starts: Starting offsets of lines in the original Markdown.
+        original_offsets: Mapping from normalized character offsets to original offsets.
+        section_index: Zero-based index of the owning source section.
+        normalized_start: Inclusive start in normalized Markdown.
+        normalized_end: Exclusive end in normalized Markdown.
+
+    Returns:
+        SourceSpan: Original character offsets and one-based line numbers.
+    """
     start = original_offsets[normalized_start]
     end = original_offsets[normalized_end]
     return SourceSpan(
@@ -815,12 +988,27 @@ def _source_span(
 
 
 def _line_starts(markdown: str) -> tuple[int, ...]:
-    """Return the original offset at which each line begins."""
+    """Index the starts of lines in the original Markdown.
+
+    Args:
+        markdown: Original Markdown before line-ending normalization.
+
+    Returns:
+        tuple[int, ...]: Zero followed by the character offset after each line ending.
+    """
     return (0, *(line_ending.end() for line_ending in LINE_ENDING.finditer(markdown)))
 
 
 def _line_number(line_starts: Sequence[int], offset: int) -> int:
-    """Return the one-based line containing one non-negative original offset."""
+    """Find the line containing an original character offset.
+
+    Args:
+        line_starts: Starting offsets of lines in the original Markdown.
+        offset: Zero-based offset into the source.
+
+    Returns:
+        int: The one-based line number.
+    """
     return bisect.bisect_right(line_starts, offset)
 
 
@@ -831,7 +1019,22 @@ def _validated_diagnostics(
     line_starts: Sequence[int],
     section_bounds: Sequence[tuple[int, int] | None],
 ) -> tuple[Diagnostic, ...]:
-    """Validate ordered provider diagnostics at the host boundary."""
+    """Validate ordered provider diagnostics at the host boundary.
+
+    Args:
+        diagnostics: Ordered diagnostics supplied by the provider.
+        extractor_id: Exact provider-qualified Extractor ID.
+        document: Converted document supplied to the Extractor.
+        line_starts: Starting offsets of lines in the original Markdown.
+        section_bounds: Bounds of each source section in the original Markdown.
+
+    Returns:
+        tuple[Diagnostic, ...]: The original diagnostics with their codes and source spans
+            checked.
+
+    Raises:
+        ExtractionError: If a diagnostic or one of its spans is invalid.
+    """
     if not isinstance(diagnostics, tuple):
         raise ExtractionError(
             "site2md.extractor_output_invalid",
@@ -878,14 +1081,28 @@ def _validated_records(
     document: ConvertedDocument,
     line_starts: Sequence[int],
     section_bounds: Sequence[tuple[int, int] | None],
-) -> tuple[tuple[RecordCandidate, ...], list[dict[str, Any]]]:
-    """Validate candidate values and provenance without changing their order."""
+) -> tuple[tuple[RecordCandidate, ...], list[dict[str, JsonValue]]]:
+    """Validate candidate values and provenance without changing their order.
+
+    Args:
+        records: Candidate records supplied by the provider.
+        document: Converted document supplied to the Extractor.
+        line_starts: Starting offsets of lines in the original Markdown.
+        section_bounds: Bounds of each source section in the original Markdown.
+
+    Returns:
+        tuple[tuple[RecordCandidate, ...], list[dict[str, JsonValue]]]: Validated candidates and
+            their mutable JSON values for schema validation.
+
+    Raises:
+        ExtractionError: If a candidate, value or provenance span is invalid.
+    """
     if not isinstance(records, tuple):
         raise ExtractionError(
             "site2md.extractor_output_invalid",
             "Extractor records must be an ordered sequence",
         )
-    native_values: list[dict[str, Any]] = []
+    native_values: list[dict[str, JsonValue]] = []
     for index, candidate in enumerate(records):
         if not isinstance(candidate, RecordCandidate):
             raise ExtractionError(
@@ -917,18 +1134,27 @@ def _validated_records(
                 section_bounds,
                 context=f"record candidate {index} provenance {span_index}",
             )
-        native = _json_native(candidate.value)
-        native_values.append(cast(dict[str, Any], native))
+        native_values.append({key: _json_native(value) for key, value in candidate.value.items()})
     return records, native_values
 
 
 def _validate_json_value(
-    value: Any,
+    value: object,
     *,
     path: str,
     ancestors: set[int] | None = None,
 ) -> None:
-    """Reject values outside the finite JSON data model."""
+    """Reject values outside the finite JSON data model.
+
+    Args:
+        value: Candidate JSON value to inspect recursively.
+        path: Field path used in diagnostics.
+        ancestors: Container identities on the current recursion path.
+
+    Raises:
+        TypeError: If a mapping key is not a string.
+        ValueError: If a value is cyclic, non-finite or outside the JSON data model.
+    """
     if value is None or type(value) in {bool, int, str}:
         return
     if type(value) is float:
@@ -953,9 +1179,7 @@ def _validate_json_value(
         finally:
             ancestors.remove(identity)
         return
-    if isinstance(value, Sequence) and not isinstance(
-        value, (str, bytes, bytearray)
-    ):
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         ancestors = set() if ancestors is None else ancestors
         identity = id(value)
         if identity in ancestors:
@@ -975,7 +1199,15 @@ def _validate_json_value(
 
 
 def _section_bounds(document: ConvertedDocument) -> tuple[tuple[int, int] | None, ...]:
-    """Return the offsets where each source section's nodes start and end, or None for an empty one."""
+    """Find the outer character bounds of each source section.
+
+    Args:
+        document: Converted document supplied to the Extractor.
+
+    Returns:
+        tuple[tuple[int, int] | None, ...]: Start and end offsets per section, or None for an
+            empty section.
+    """
     return tuple(
         (
             min(node.span.start for node in section.nodes),
@@ -995,7 +1227,18 @@ def _validate_span(
     *,
     context: str,
 ) -> None:
-    """Validate one provider-supplied span against the converted document."""
+    """Validate one provider-supplied span against the converted document.
+
+    Args:
+        span: Provider-supplied source coordinates.
+        document: Converted document supplied to the Extractor.
+        line_starts: Starting offsets of lines in the original Markdown.
+        section_bounds: Bounds of each source section in the original Markdown.
+        context: Description of the record or diagnostic used in errors.
+
+    Raises:
+        ExtractionError: If the span is invalid or disagrees with the source coordinates.
+    """
     if not isinstance(span, SourceSpan):
         raise ExtractionError(
             "site2md.provenance_invalid",
@@ -1044,46 +1287,71 @@ def _validate_span(
         )
 
 
-def _schema_validation_message(error: Any) -> str:
-    """Return a deterministic record-schema failure message."""
+def _schema_validation_message(error: ValidationError) -> str:
+    """Format a validation failure with its JSON path.
+
+    Args:
+        error: Schema error produced while checking the record array.
+
+    Returns:
+        str: The root-relative field path followed by the validator's message.
+    """
     location = "$"
     for part in error.absolute_path:
         location += f"[{part}]" if isinstance(part, int) else f".{part}"
     return f"{location}: {error.message}"
 
 
-def _freeze_json_value(value: Any) -> Any:
-    """Return a deeply immutable JSON-compatible value."""
+def _freeze_json_value(value: JsonValue) -> JsonValue:
+    """Protect the validated result from changes to nested containers.
+
+    Args:
+        value: JSON-compatible result value.
+
+    Returns:
+        JsonValue: A read-only mapping, a tuple or the original scalar.
+    """
     if isinstance(value, Mapping):
-        return MappingProxyType(
-            {key: _freeze_json_value(nested) for key, nested in value.items()}
-        )
-    if isinstance(value, Sequence) and not isinstance(
-        value, (str, bytes, bytearray)
-    ):
+        return MappingProxyType({key: _freeze_json_value(nested) for key, nested in value.items()})
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         return tuple(_freeze_json_value(nested) for nested in value)
     return value
 
 
-def _json_native(value: Any) -> Any:
-    """Return mutable JSON-native containers while preserving insertion order."""
+def _json_native(value: JsonValue) -> JsonValue:
+    """Copy a JSON value into serializable Python containers.
+
+    Args:
+        value: Value that may include read-only mappings or tuples.
+
+    Returns:
+        JsonValue: An ordered dictionary, a list or the unchanged scalar.
+    """
     if isinstance(value, Mapping):
         return {key: _json_native(nested) for key, nested in value.items()}
-    if isinstance(value, Sequence) and not isinstance(
-        value, (str, bytes, bytearray)
-    ):
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         return [_json_native(nested) for nested in value]
     return value
 
 
-def _dump_json(value: object) -> str:
-    """Serialize a value as indented UTF-8-ready JSON with a trailing newline."""
-    return json.dumps(
-        _json_native(value),
-        ensure_ascii=False,
-        indent=2,
-        allow_nan=False,
-    ) + "\n"
+def _dump_json(value: JsonValue) -> str:
+    """Serialize JSON deterministically without escaping Unicode.
+
+    Args:
+        value: Validated value to serialize.
+
+    Returns:
+        str: Two-space indented JSON followed by one newline.
+    """
+    return (
+        json.dumps(
+            _json_native(value),
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+        + "\n"
+    )
 
 
 def _result_payload(
@@ -1093,10 +1361,24 @@ def _result_payload(
     records: tuple[RecordCandidate, ...],
     diagnostics: tuple[Diagnostic, ...],
     provider: Distribution,
-    declaration: Mapping[str, Any],
-) -> Mapping[str, Any]:
-    """Construct the host-owned extraction-result envelope."""
+    declaration: Mapping[str, JsonValue],
+) -> Mapping[str, JsonValue]:
+    """Construct the host-owned extraction-result envelope.
+
+    Args:
+        markdown: Original Markdown before line-ending normalization.
+        document: Converted document supplied to the Extractor.
+        records: Validated candidates in provider order.
+        diagnostics: Validated provider diagnostics in their original order.
+        provider: Distribution that supplied the Extractor.
+        declaration: Extractor metadata from the provider manifest.
+
+    Returns:
+        Mapping[str, JsonValue]: The versioned envelope containing the records, provenance, source
+            identity and diagnostics.
+    """
     schema = declaration["record_schema"]
+    assert isinstance(schema, Mapping)
     return {
         "format_version": 1,
         "extractor": {
@@ -1126,30 +1408,39 @@ def _result_payload(
                 "severity": diagnostic.severity,
                 "code": diagnostic.code,
                 "message": diagnostic.message,
-                "provenance": [
-                    _span_payload(span, document) for span in diagnostic.provenance
-                ],
+                "provenance": [_span_payload(span, document) for span in diagnostic.provenance],
             }
             for diagnostic in diagnostics
         ],
     }
 
 
-def _provenance(
-    candidate: RecordCandidate, document: ConvertedDocument
-) -> Mapping[str, Any]:
-    """Serialize ordered source spans with the first span as primary."""
+def _provenance(candidate: RecordCandidate, document: ConvertedDocument) -> Mapping[str, JsonValue]:
+    """Serialize ordered source spans with the first span as primary.
+
+    Args:
+        candidate: Validated record with at least one source span.
+        document: Converted document supplied to the Extractor.
+
+    Returns:
+        Mapping[str, JsonValue]: Primary coordinates and the complete ordered list of spans.
+    """
     primary = dict(_span_payload(candidate.provenance[0], document))
-    primary["spans"] = [
-        _span_payload(span, document) for span in candidate.provenance
-    ]
+    primary["spans"] = [_span_payload(span, document) for span in candidate.provenance]
     return primary
 
 
-def _span_payload(
-    span: SourceSpan, document: ConvertedDocument
-) -> Mapping[str, Any]:
-    """Serialize one source span with its source attribution."""
+def _span_payload(span: SourceSpan, document: ConvertedDocument) -> Mapping[str, JsonValue]:
+    """Serialize one source span with its source attribution.
+
+    Args:
+        span: Validated span to serialize.
+        document: Converted document supplied to the Extractor.
+
+    Returns:
+        Mapping[str, JsonValue]: Source attribution, section index, character offsets and line
+            numbers.
+    """
     section = document.sections[span.source_section]
     return {
         "source_section": span.source_section,
@@ -1162,7 +1453,12 @@ def _span_payload(
 
 
 def list_extractors() -> tuple[ExtractorInfo, ...]:
-    """Return deterministic static information about installed Extractors."""
+    """Inspect installed Extractors without importing provider code.
+
+    Returns:
+        tuple[ExtractorInfo, ...]: Static metadata and availability for each Extractor in stable
+            order.
+    """
     return tuple(extractor.info for extractor in _discover_extractors())
 
 
@@ -1171,8 +1467,18 @@ def extract(
 ) -> ExtractionResult:
     """Extract validated records from Markdown using one exact Extractor ID.
 
-    With ``entry_points_only``, the lookup skips distributions that declare no Extractor
-    entry point, so a distribution that ships a manifest without one goes unnoticed.
+    Args:
+        markdown: Original Markdown before line-ending normalization.
+        extractor_id: Exact provider-qualified Extractor ID.
+        entry_points_only: Skip distributions without an Extractor entry point, including any with
+            only a manifest.
+
+    Returns:
+        ExtractionResult: Validated records, source evidence and diagnostics with deterministic
+            JSON serialization.
+
+    Raises:
+        ExtractionError: If lookup, provider execution or output validation fails.
     """
     selected = _selected_extractor(extractor_id, entry_points_only=entry_points_only)
     provider = selected.provider
@@ -1180,7 +1486,7 @@ def extract(
     entry_point = selected.entry_point
     if declaration is None or entry_point is None:
         raise AssertionError("Available Extractor lacks static discovery metadata")
-    schema = declaration["record_schema"]["schema"]
+    schema = selected.info.record_schema
 
     try:
         factory = entry_point.load()
@@ -1196,16 +1502,15 @@ def extract(
             f"Extractor {extractor_id} does not expose a callable factory",
         ) from interface_cause
     try:
-        extractor: Extractor = factory()
+        extractor = factory()
     except Exception as cause:
         raise ExtractionError(
             "site2md.extractor_factory_failed",
             f"Extractor factory {extractor_id} failed: {cause}",
         ) from cause
-    if not callable(getattr(extractor, "extract", None)):
-        interface_cause = TypeError(
-            "Extractor factory result has no callable extract method"
-        )
+    extract_records: object = getattr(extractor, "extract", None)
+    if not callable(extract_records):
+        interface_cause = TypeError("Extractor factory result has no callable extract method")
         raise ExtractionError(
             "site2md.extractor_interface_invalid",
             f"Extractor factory {extractor_id} returned an incompatible object",
@@ -1213,7 +1518,7 @@ def extract(
     line_starts = _line_starts(markdown)
     document = _converted_document(markdown, line_starts)
     try:
-        provider_result = extractor.extract(document)
+        provider_result = extract_records(document)
     except Exception as cause:
         raise ExtractionError(
             "site2md.extractor_execution_failed",
