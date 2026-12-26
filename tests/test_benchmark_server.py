@@ -16,7 +16,10 @@ class FixtureServerTests(unittest.TestCase):
         with FixtureServer({"/pages/simple/": "<h1>Fran\u00e7ais</h1>".encode()}) as server:
             self.assertTrue(server.origin.startswith("http://127.0.0.1:"))
             status, content_type, body = _get(server.origin + "/pages/simple/")
-        self.assertEqual((status, content_type, body), (200, "text/html; charset=utf-8", "<h1>Fran\u00e7ais</h1>"))
+        self.assertEqual(
+            (status, content_type, body),
+            (200, "text/html; charset=utf-8", "<h1>Fran\u00e7ais</h1>"),
+        )
 
     def test_an_unknown_path_is_not_found(self) -> None:
         with FixtureServer({}) as server:
@@ -54,7 +57,11 @@ def _get(url: str) -> tuple[int, str, str]:
     """Return the status, content type and body of one response."""
     try:
         with urllib.request.urlopen(url, timeout=10) as response:
-            return response.status, response.headers["Content-Type"], response.read().decode("utf-8")
+            return (
+                response.status,
+                response.headers["Content-Type"],
+                response.read().decode("utf-8"),
+            )
     except urllib.error.HTTPError as error:
         return error.code, error.headers["Content-Type"], error.read().decode("utf-8")
 

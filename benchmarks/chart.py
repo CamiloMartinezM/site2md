@@ -66,7 +66,9 @@ def _time_text(seconds: float) -> str:
     return f"{seconds * 1000:.0f} ms" if seconds < 1 else f"{seconds:.2f} s"
 
 
-def render_chart(tools: Sequence[Tool], results: Mapping[str, ToolResult], theme: ChartTheme) -> str:
+def render_chart(
+    tools: Sequence[Tool], results: Mapping[str, ToolResult], theme: ChartTheme
+) -> str:
     """Render the horizontal bar chart as an SVG, in the colours of one theme."""
     rows = _rows(tools, results)
     size_labels = [size_text(row.size_bytes) for row in rows]
@@ -75,7 +77,10 @@ def render_chart(tools: Sequence[Tool], results: Mapping[str, ToolResult], theme
     longest_size = max((row.size_bytes for row in rows), default=1)
     longest_time = max((row.seconds for row in rows), default=1)
     left = max((len(row.name) for row in rows), default=0) * _CHARACTER_WIDTH + _GAP
-    right = max((len(label) for label in [*size_labels, *time_labels]), default=0) * _CHARACTER_WIDTH + _GAP
+    right = (
+        max((len(label) for label in [*size_labels, *time_labels]), default=0) * _CHARACTER_WIDTH
+        + _GAP
+    )
     width = left + _PLOT_WIDTH + right
     height = _LEGEND_HEIGHT + len(rows) * _ROW_HEIGHT
     colours = (_SIZE_COLOURS[theme], _TIME_COLOURS[theme])
@@ -89,13 +94,23 @@ def render_chart(tools: Sequence[Tool], results: Mapping[str, ToolResult], theme
         legend_x += _SWATCH + 6 + len(label) * _CHARACTER_WIDTH + 16
     marks = [
         f'<g class="legend">{"".join(legend)}</g>',
-        f'<text x="{width:g}" y="15" text-anchor="end" fill="{_NOTE_COLOURS[theme]}">{_NOTE}</text>',
+        (
+            f'<text x="{width:g}" y="15" text-anchor="end" '
+            f'fill="{_NOTE_COLOURS[theme]}">{_NOTE}</text>'
+        ),
     ]
-    for index, (row, size_label, time_label) in enumerate(zip(rows, size_labels, time_labels, strict=True)):
+    for index, (row, size_label, time_label) in enumerate(
+        zip(rows, size_labels, time_labels, strict=True)
+    ):
         top = _LEGEND_HEIGHT + index * _ROW_HEIGHT + (_ROW_HEIGHT - _PAIR_HEIGHT) / 2
         weight = ' font-weight="bold"' if row.stressed else ""
         name_y = top + _PAIR_HEIGHT / 2 + 4
-        pair = [f'<text x="{left - _GAP:g}" y="{name_y:g}" text-anchor="end"{weight}>{escape(row.name)}</text>']
+        pair = [
+            (
+                f'<text x="{left - _GAP:g}" y="{name_y:g}" text-anchor="end"{weight}>'
+                f"{escape(row.name)}</text>"
+            )
+        ]
         bars = (
             (row.size_bytes / longest_size, colours[0], size_label),
             (row.seconds / longest_time, colours[1], time_label),
@@ -104,8 +119,10 @@ def render_chart(tools: Sequence[Tool], results: Mapping[str, ToolResult], theme
             bar_top = top + position * (_BAR_HEIGHT + _BAR_GAP)
             bar_width = share * _PLOT_WIDTH
             pair.append(
-                f'<rect x="{left:g}" y="{bar_top:g}" width="{bar_width:.1f}" height="{_BAR_HEIGHT}" fill="{colour}"/>'
-                f'<text x="{left + bar_width + _GAP:.1f}" y="{bar_top + _BAR_HEIGHT - 2:g}"{weight}>{label}</text>'
+                f'<rect x="{left:g}" y="{bar_top:g}" width="{bar_width:.1f}" '
+                f'height="{_BAR_HEIGHT}" fill="{colour}"/>'
+                f'<text x="{left + bar_width + _GAP:.1f}" '
+                f'y="{bar_top + _BAR_HEIGHT - 2:g}"{weight}>{label}</text>'
             )
         marks.append(f'<g class="row">{"".join(pair)}</g>')
     description = "; ".join(
@@ -114,9 +131,16 @@ def render_chart(tools: Sequence[Tool], results: Mapping[str, ToolResult], theme
     )
     opening = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:g}" height="{height:g}" '
-        f'viewBox="0 0 {width:g} {height:g}" role="img" font-family="{_FONT_FAMILY}" font-size="{_FONT_SIZE}" '
+        f'viewBox="0 0 {width:g} {height:g}" role="img" '
+        f'font-family="{_FONT_FAMILY}" font-size="{_FONT_SIZE}" '
         f'fill="{_TEXT_COLOURS[theme]}">'
     )
     title = "Install size and time each tool takes to extract the countries"
-    lines = [opening, f"<title>{title}</title>", f"<desc>{escape(description)}</desc>", *marks, "</svg>"]
+    lines = [
+        opening,
+        f"<title>{title}</title>",
+        f"<desc>{escape(description)}</desc>",
+        *marks,
+        "</svg>",
+    ]
     return "\n".join(lines) + "\n"

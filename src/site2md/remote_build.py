@@ -83,8 +83,6 @@ class RemoteBuildError(RuntimeError):
         self.retained_workspace = retained_workspace
 
 
-
-
 @dataclass(frozen=True)
 class _RemoteLimits:
     """Validated effective limits for one remote build."""
@@ -326,9 +324,7 @@ def _process_fetched_child(
     final_url = _normalize_url(child.source_url)
     if url_origin(final_url) != url_origin(state.entry_page.source_url):
         state.skipped += 1
-        state.warnings.append(
-            f"Child redirect left the traversal origin: {child.source_url}."
-        )
+        state.warnings.append(f"Child redirect left the traversal origin: {child.source_url}.")
         index_entry["status"] = "skipped"
         index_entry["detail"] = "final URL left the traversal origin"
         _write_debugging_index(state.workspace, state.index_pages)
@@ -419,7 +415,8 @@ def _validate_request(request: RemoteBuildRequest) -> _RemoteLimits:
     # A typo would otherwise start a new profile, and the page would be read as a stranger.
     if request.browser_profile is not None and not request.browser_profile.is_dir():
         raise RemoteBuildError(
-            f"Browser profile folder '{request.browser_profile}' does not exist or is not a folder.",
+            f"Browser profile folder '{request.browser_profile}' "
+            "does not exist or is not a folder.",
             stage="validation",
         )
     if request.mode != "follow" and request.follow_selectors:
@@ -471,13 +468,8 @@ def _validate_request(request: RemoteBuildRequest) -> _RemoteLimits:
             "--max-depth must be a positive integer.",
             stage="validation",
         )
-    max_total_size_mib = (
-        request.max_total_size_mib or DEFAULT_MAX_TOTAL_SIZE_MIB
-    )
-    if (
-        request.max_total_size_mib is not None
-        and request.max_total_size_mib <= 0
-    ):
+    max_total_size_mib = request.max_total_size_mib or DEFAULT_MAX_TOTAL_SIZE_MIB
+    if request.max_total_size_mib is not None and request.max_total_size_mib <= 0:
         raise RemoteBuildError(
             "--max-total-size-mib must be a positive integer.",
             stage="validation",
@@ -515,6 +507,7 @@ def _select_follow_targets(page: RemotePage, selectors: tuple[str, ...]) -> list
 
 def _discover_site_targets(page: RemotePage, include_query: bool) -> list[str]:
     """Discover unique eligible site targets in source-document order."""
+
     def discoverable(anchor: Tag, target: str) -> bool:
         rel = anchor.get("rel")
         rel_values = rel if isinstance(rel, list) else str(rel or "").split()
@@ -618,8 +611,7 @@ def _write_debugging_index(
     """Atomically write the human-readable, explicitly unstable workspace index."""
     payload = {
         "notice": (
-            "Human-readable debugging artifact; this format has no compatibility "
-            "guarantees."
+            "Human-readable debugging artifact; this format has no compatibility guarantees."
         ),
         "pages": pages,
     }
@@ -634,9 +626,7 @@ def _write_debugging_index(
             delete=False,
         ) as temporary_file:
             temporary_path = Path(temporary_file.name)
-            temporary_file.write(
-                json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-            )
+            temporary_file.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
             # No fsync: the index is throwaway debugging data, so durability isn't worth the cost.
             temporary_file.flush()
         temporary_path.replace(workspace / "index.json")
@@ -687,9 +677,7 @@ def _stored_bytes(content_path: Path) -> int:
 def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
     """Build one remote document and atomically replace its destination."""
     limits = _validate_request(request)
-    max_total_bytes = (
-        limits.max_total_bytes if request.mode in {"follow", "site"} else None
-    )
+    max_total_bytes = limits.max_total_bytes if request.mode in {"follow", "site"} else None
     workspace = Path(tempfile.mkdtemp(prefix="site2md_remote_"))
     staged_destination: Path | None = None
     entry_path = workspace / "page.html"
@@ -813,17 +801,14 @@ def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
         )
     except BaseException as error:
         failure = _remote_build_failure(error)
-        if request.keep_temp or (
-            workspace.exists() and failure.stage == "cleanup"
-        ):
+        if request.keep_temp or (workspace.exists() and failure.stage == "cleanup"):
             failure.retained_workspace = workspace
         elif workspace.exists():
             try:
                 shutil.rmtree(workspace)
             except OSError as cleanup_error:
                 message = (
-                    f"{failure} Additionally, could not remove temporary workspace: "
-                    f"{cleanup_error}"
+                    f"{failure} Additionally, could not remove temporary workspace: {cleanup_error}"
                 )
                 failure = RemoteBuildError(
                     message,

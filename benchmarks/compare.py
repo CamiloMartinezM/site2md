@@ -65,7 +65,9 @@ def unordered_difference(output_text: str, expected: JsonValue) -> str | None:
     actual_records = Counter(json.dumps(record, sort_keys=True) for record in actual)
     expected_records = Counter(json.dumps(record, sort_keys=True) for record in expected)
     extra = actual_records - expected_records
-    repeated = Counter({record: count for record, count in extra.items() if record in expected_records})
+    repeated = Counter(
+        {record: count for record, count in extra.items() if record in expected_records}
+    )
     parts = []
     for label, records in (
         ("missing", expected_records - actual_records),

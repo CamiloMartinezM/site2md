@@ -16,7 +16,9 @@ class Headings:
     def extract(self, document: ConvertedDocument) -> Extraction:
         """Return one record candidate per non-empty heading, in document order."""
         records = tuple(
-            RecordCandidate(value={"name": document.plain_text(node).strip()}, provenance=(node.span,))
+            RecordCandidate(
+                value={"name": document.plain_text(node).strip()}, provenance=(node.span,)
+            )
             for node in document.walk()
             if node.kind == "heading" and document.plain_text(node).strip()
         )

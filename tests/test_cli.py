@@ -57,9 +57,18 @@ class Site2mdCliTests(InstalledCliTestCase):
         self.assertEqual(output.read_text(encoding="utf-8"), "previous")
 
     def test_explicit_page_mode_fetches_only_the_requested_document(self) -> None:
-        with RecordingServer(
-            {"/results": (200, {"Content-Type": "text/html; charset=utf-8"}, self.link_rich_html())}
-        ) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer(
+                {
+                    "/results": (
+                        200,
+                        {"Content-Type": "text/html; charset=utf-8"},
+                        self.link_rich_html(),
+                    )
+                }
+            ) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "result.md"
 
             result = self.run_site2md(
@@ -73,9 +82,18 @@ class Site2mdCliTests(InstalledCliTestCase):
             self.assert_link_rich_page(output.read_text(encoding="utf-8"), server.origin)
 
     def test_page_mode_is_default_and_does_not_require_wget(self) -> None:
-        with RecordingServer(
-            {"/results": (200, {"Content-Type": "text/html; charset=utf-8"}, self.link_rich_html())}
-        ) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer(
+                {
+                    "/results": (
+                        200,
+                        {"Content-Type": "text/html; charset=utf-8"},
+                        self.link_rich_html(),
+                    )
+                }
+            ) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "result.md"
 
             result = self.run_site2md(
@@ -124,9 +142,7 @@ class Site2mdCliTests(InstalledCliTestCase):
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "complete.md"
 
-            result = self.run_site2md(
-                "build", f"{server.origin}/complete", "--output", output
-            )
+            result = self.run_site2md("build", f"{server.origin}/complete", "--output", output)
 
             self.assertEqual(result.returncode, 0, result.stderr)
             markdown = output.read_text(encoding="utf-8")
@@ -152,9 +168,10 @@ class Site2mdCliTests(InstalledCliTestCase):
 <script>var body = 2;</script>
 <style>.late { color: blue }</style>
 </body></html>"""
-        with RecordingServer(
-            {"/chrome": (200, {"Content-Type": "text/html"}, html)}
-        ) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/chrome": (200, {"Content-Type": "text/html"}, html)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "chrome.md"
 
             result = self.run_site2md("build", f"{server.origin}/chrome", "--output", output)
@@ -205,7 +222,8 @@ class Site2mdCliTests(InstalledCliTestCase):
             "<p>three<span></i></span> four</p></body></html>",
             "b_no_body.html": "<!DOCTYPE html><p>No body element.</p><p>Second paragraph.</p>",
             "c_line_breaks.html": "<html><body><p>a<br>b</p><p>c<br />d</p></body></html>",
-            "d_instruction.html": "<html><body><p>before</p><?note keep?><p>after</p></body></html>",
+            "d_instruction.html": "<html><body><p>before</p><?note keep?>"
+            "<p>after</p></body></html>",
             "e_doctype_in_body.html": "<html><body><p>first</p><!DOCTYPE html>"
             "<p>second</p></body></html>",
             "f_removed_between_text.html": "<html><body><p>left <script>var x = 1;</script>"
@@ -227,7 +245,8 @@ class Site2mdCliTests(InstalledCliTestCase):
                 "\n\n<!-- Source: b_no_body.html -->\n\nNo body element.\n\nSecond paragraph."
                 "\n\n---\n\n"
                 "\n\n<!-- Source: c_line_breaks.html -->\n\na  \nb\n\nc  \nd\n\n---\n\n"
-                "\n\n<!-- Source: d_instruction.html -->\n\nbefore\n\nnote keep?\n\nafter\n\n---\n\n"
+                "\n\n<!-- Source: d_instruction.html -->\n\nbefore\n\nnote keep?\n\nafter"
+                "\n\n---\n\n"
                 "\n\n<!-- Source: e_doctype_in_body.html -->\n\nfirst\n\nsecond\n\n---\n\n"
                 "\n\n<!-- Source: f_removed_between_text.html -->\n\nleft right\n\n---\n\n",
             )
@@ -275,7 +294,9 @@ converter.md = fail_markdown_conversion
             self.assertIn("small", output.read_text(encoding="utf-8"))
 
     def test_invalid_page_size_values_are_rejected_before_conversion(self) -> None:
-        with RecordingServer({"/ok": (200, {"Content-Type": "text/html"}, self.valid_html())}) as server:
+        with RecordingServer(
+            {"/ok": (200, {"Content-Type": "text/html"}, self.valid_html())}
+        ) as server:
             for value in ["0", "-1", "abc"]:
                 with self.subTest(value=value):
                     result = self.run_site2md(
@@ -334,7 +355,10 @@ converter.md = fail_markdown_conversion
                     break
                 time.sleep(0.01)
 
-        with RecordingServer({"/stream": stream}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/stream": stream}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "stream.md"
             output.write_text("previous", encoding="utf-8")
 
@@ -420,7 +444,9 @@ downloader.REQUEST_TIMEOUT_SECONDS = 0.2
             with RecordingServer(routes) as start_server, tempfile.TemporaryDirectory() as temp_dir:
                 output = Path(temp_dir) / "redirect.md"
 
-                result = self.run_site2md("build", f"{start_server.origin}/start", "--output", output)
+                result = self.run_site2md(
+                    "build", f"{start_server.origin}/start", "--output", output
+                )
 
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(start_server.requests, ["/start"])
@@ -692,10 +718,12 @@ remote_build.shutil.rmtree = fail_cleanup
             self.assertNotIn("Traceback", result.stderr)
 
     def test_response_and_document_encoding_metadata_are_honored(self) -> None:
-        http_declared = "<html><body><main><p>caf\u00e9</p></main></body></html>".encode("iso-8859-1")
+        http_declared = "<html><body><main><p>caf\u00e9</p></main></body></html>".encode(
+            "iso-8859-1"
+        )
         meta_declared = (
             '<html><head><meta charset="windows-1252"></head>'
-            '<body><main><p>Price \u20ac10</p></main></body></html>'
+            "<body><main><p>Price \u20ac10</p></main></body></html>"
         ).encode("windows-1252")
         routes: dict[str, Route] = {
             "/http-encoding": (

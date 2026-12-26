@@ -37,9 +37,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         requirements = [Requirement(value) for value in requires("site2md") or ()]
         marko = [requirement for requirement in requirements if requirement.name == "marko"]
         jsonschema = [
-            requirement
-            for requirement in requirements
-            if requirement.name == "jsonschema"
+            requirement for requirement in requirements if requirement.name == "jsonschema"
         ]
 
         self.assertEqual(package_metadata["Requires-Python"], ">=3.10")

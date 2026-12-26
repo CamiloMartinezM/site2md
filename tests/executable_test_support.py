@@ -24,7 +24,9 @@ def new_smoke_workspace(case: unittest.TestCase) -> tuple[Path, Path, Path]:
     return root, providers, work
 
 
-def write_provider(folder: Path, extractor_id: str, *, distribution: str = "folder-provider") -> None:
+def write_provider(
+    folder: Path, extractor_id: str, *, distribution: str = "folder-provider"
+) -> None:
     """Write a static provider into a folder, the way `pip install --target` lays one out.
 
     The package is always `folder_provider`. `distribution` names the dist-info folder, so that
@@ -32,7 +34,9 @@ def write_provider(folder: Path, extractor_id: str, *, distribution: str = "fold
     """
     package = folder / "folder_provider"
     package.mkdir(parents=True)
-    (package / "__init__.py").write_text("def create_extractor():\n    return object()\n", encoding="utf-8")
+    (package / "__init__.py").write_text(
+        "def create_extractor():\n    return object()\n", encoding="utf-8"
+    )
     manifest = {
         "manifest_version": 1,
         "extractors": [
@@ -60,7 +64,8 @@ def write_provider(folder: Path, extractor_id: str, *, distribution: str = "fold
         f"Metadata-Version: 2.1\nName: {distribution}\nVersion: 1.0.0\n", encoding="utf-8"
     )
     (dist_info / "entry_points.txt").write_text(
-        f"[site2md.extractors.v1]\n{extractor_id} = folder_provider:create_extractor\n", encoding="utf-8"
+        f"[site2md.extractors.v1]\n{extractor_id} = folder_provider:create_extractor\n",
+        encoding="utf-8",
     )
     (dist_info / "RECORD").write_text(
         "folder_provider/__init__.py,,\n"
@@ -74,12 +79,19 @@ def write_provider(folder: Path, extractor_id: str, *, distribution: str = "fold
 
 def install_smoke_provider(folder: Path) -> None:
     """Lay out the smoke provider in a folder by hand, as `pip install --target` would."""
-    shutil.copytree(PROVIDER / "smoke_headings", folder / "smoke_headings", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(
+        PROVIDER / "smoke_headings",
+        folder / "smoke_headings",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
     dist_info = folder / "smoke_headings-0.dist-info"
     dist_info.mkdir()
-    (dist_info / "METADATA").write_text("Metadata-Version: 2.1\nName: smoke-headings\nVersion: 0\n", encoding="utf-8")
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: smoke-headings\nVersion: 0\n", encoding="utf-8"
+    )
     (dist_info / "entry_points.txt").write_text(
-        "[site2md.extractors.v1]\nsmoke.headings = smoke_headings:create_extractor\n", encoding="utf-8"
+        "[site2md.extractors.v1]\nsmoke.headings = smoke_headings:create_extractor\n",
+        encoding="utf-8",
     )
     (dist_info / "RECORD").write_text(
         "smoke_headings/__init__.py,,\n"

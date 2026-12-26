@@ -79,8 +79,10 @@ class ConvertedDocument:
 
     def walk(self, node: Node | None = None) -> tuple[Node, ...]:
         """Return nodes in depth-first document order, optionally below one node."""
-        roots = (node,) if node is not None else tuple(
-            root for section in self.sections for root in section.nodes
+        roots = (
+            (node,)
+            if node is not None
+            else tuple(root for section in self.sections for root in section.nodes)
         )
         walked: list[Node] = []
         pending = list(reversed(roots))
@@ -154,9 +156,7 @@ class Extraction:
 
 def _immutable_mapping(values: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
     """Return a deeply immutable provider-visible JSON mapping."""
-    return MappingProxyType(
-        {key: _immutable_json_value(value) for key, value in values.items()}
-    )
+    return MappingProxyType({key: _immutable_json_value(value) for key, value in values.items()})
 
 
 def _immutable_json_value(value: JsonValue) -> JsonValue:

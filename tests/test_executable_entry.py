@@ -62,7 +62,9 @@ class ProviderPathTests(unittest.TestCase):
             folder = Path(temp_dir) / "providers"
             write_provider(folder, "example.folder.records")
             (folder / "site2md").mkdir()
-            (folder / "site2md" / "__init__.py").write_text("raise RuntimeError('shadowed')\n", encoding="utf-8")
+            (folder / "site2md" / "__init__.py").write_text(
+                "raise RuntimeError('shadowed')\n", encoding="utf-8"
+            )
 
             result = _list_extractors(str(folder))
 
@@ -90,14 +92,18 @@ class PackageIgnoresProviderPathTests(InstalledCliTestCase):
             folder = Path(temp_dir) / "providers"
             write_provider(folder, "example.folder.records")
 
-            result = self.run_site2md("extractors", extra_environment={"SITE2MD_PROVIDER_PATH": str(folder)})
+            result = self.run_site2md(
+                "extractors", extra_environment={"SITE2MD_PROVIDER_PATH": str(folder)}
+            )
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(BUILT_IN_ID, result.stdout)
         self.assertNotIn("example.folder.records", result.stdout)
 
 
-def _list_extractors(provider_path: str | None, *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _list_extractors(
+    provider_path: str | None, *, cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run `site2md extractors` through the entry script, with the variable set when given."""
     environment = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     environment.pop("SITE2MD_PROVIDER_PATH", None)

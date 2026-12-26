@@ -133,9 +133,7 @@ def write_extraction(
         _fail("Markdown input is not valid UTF-8")
     try:
         with _discard_provider_output():
-            result = extract_markdown(
-                markdown, extractor_id, entry_points_only=entry_points_only
-            )
+            result = extract_markdown(markdown, extractor_id, entry_points_only=entry_points_only)
     except ExtractionError as error:
         raise FileExtractionError(
             [

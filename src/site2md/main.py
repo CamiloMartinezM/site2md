@@ -37,9 +37,7 @@ class _DeferredModule(types.ModuleType):
         return getattr(module, name)
 
 
-def _plain_arguments(
-    command: Callable[..., None], tokens: Sequence[str]
-) -> dict[str, Any] | None:
+def _plain_arguments(command: Callable[..., None], tokens: Sequence[str]) -> dict[str, Any] | None:
     """Bind a plain command line to a command's parameters, or return None to leave it to cyclopts.
 
     Plain means one positional value, `--name value`, `--flag` and `--no-flag`, with no option
@@ -110,7 +108,8 @@ def _run_with_cyclopts() -> int:
         help_epilogue=(
             "Page mode rejects traversal-only options. Follow mode requires at least "
             "one --follow-selector. Follow mode rejects --max-depth and --include-query. "
-            "Site mode rejects --follow-selector. --browser needs page mode. --wait-for needs --browser. "
+            "Site mode rejects --follow-selector. --browser needs page mode. "
+            "--wait-for needs --browser. "
             "--browser-profile needs --browser and an existing folder. Local input rejects every "
             "remote-only option. --extract-output, --entry-points-only and --values-only require "
             "--extract. Incompatible options and non-positive budgets fail before any "

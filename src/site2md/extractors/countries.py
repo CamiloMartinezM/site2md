@@ -34,9 +34,7 @@ class CountriesExtractor:
                 if not _is_country_start(node, paragraph):
                     continue
                 name = document.plain_text(node).strip()
-                values, encountered_labels, unexpected_labels = _labeled_values(
-                    paragraph
-                )
+                values, encountered_labels, unexpected_labels = _labeled_values(paragraph)
                 if encountered_labels != LABELS:
                     diagnostics.append(
                         Diagnostic(
@@ -80,9 +78,7 @@ def _is_country_start(heading: Node, paragraph: Node) -> bool:
     if paragraph.kind != "paragraph":
         return False
     strong_text = {
-        child.plain_text().strip()
-        for child in _inline_nodes(paragraph)
-        if child.kind == "strong"
+        child.plain_text().strip() for child in _inline_nodes(paragraph) if child.kind == "strong"
     }
     return bool(strong_text.intersection(LABELS))
 

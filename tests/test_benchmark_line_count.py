@@ -20,7 +20,9 @@ class CountLinesTests(unittest.TestCase):
             "records = json.loads('[]')  # a trailing comment does not add a line\n"
             "print(records)\n"
         )
-        self.assertEqual(count_lines(source, "python", format_python=_unformatted), LineCount(3, ()))
+        self.assertEqual(
+            count_lines(source, "python", format_python=_unformatted), LineCount(3, ())
+        )
 
     def test_python_is_counted_after_formatting(self) -> None:
         def split_statements(source: str) -> str:
@@ -31,10 +33,7 @@ class CountLinesTests(unittest.TestCase):
 
     def test_python_lines_needed_only_for_the_local_server_are_named_not_counted(self) -> None:
         source = (
-            "fetch(url)\n"
-            'allowed = {"127.0.0.1:8000"}  # 127.0.0.1-only\n'
-            "# 127.0.0.1-only\n"
-            "save()\n"
+            'fetch(url)\nallowed = {"127.0.0.1:8000"}  # 127.0.0.1-only\n# 127.0.0.1-only\nsave()\n'
         )
         count = count_lines(source, "python", format_python=_unformatted)
         self.assertEqual(count, LineCount(2, ('allowed = {"127.0.0.1:8000"}',)))

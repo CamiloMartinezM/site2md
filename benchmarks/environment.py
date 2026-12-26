@@ -42,13 +42,18 @@ def _expand(text: str, values: Mapping[str, str]) -> str:
         raise HarnessError(f"unknown placeholder {error} in '{text}'") from error
 
 
-def _measure(directory: Path, venv: Path, python: Path, variables: Mapping[str, str]) -> tuple[str, InstallResult]:
+def _measure(
+    directory: Path, venv: Path, python: Path, variables: Mapping[str, str]
+) -> tuple[str, InstallResult]:
     """Return the Python version, and the size and packages of what the install put in place."""
     completed = subprocess.run(
         [
             str(python),
             "-c",
-            "import platform, sysconfig; print(platform.python_version()); print(sysconfig.get_path('purelib'))",
+            (
+                "import platform, sysconfig; print(platform.python_version()); "
+                "print(sysconfig.get_path('purelib'))"
+            ),
         ],
         env=dict(variables),
         capture_output=True,
@@ -117,7 +122,9 @@ def run_command(command: Sequence[str], *, variables: Mapping[str, str], cwd: Pa
     except FileNotFoundError as error:
         raise HarnessError(f"cannot run '{command[0]}': {error}") from error
     if completed.returncode != 0:
-        raise HarnessError(f"command failed with exit status {completed.returncode}: {' '.join(command)}")
+        raise HarnessError(
+            f"command failed with exit status {completed.returncode}: {' '.join(command)}"
+        )
 
 
 def run_shell_command(command: str, *, variables: Mapping[str, str], cwd: Path) -> int:
@@ -147,7 +154,12 @@ def find_program(name: str, hint: str) -> str:
 
 def path_programs(folders: Iterable[Path]) -> list[str]:
     """Return the names of the programs in the folders that a tool puts first on PATH."""
-    return [file.name for folder in folders for file in folder.iterdir() if shutil.which(file.name, path=str(folder))]
+    return [
+        file.name
+        for folder in folders
+        for file in folder.iterdir()
+        if shutil.which(file.name, path=str(folder))
+    ]
 
 
 def check_programs(programs: Iterable[str], *, path: str, inside: Path) -> None:
@@ -170,7 +182,11 @@ def install_tool(tool: Tool) -> tuple[Environment, InstallResult]:
     venv = directory / "venv"
     python = venv_program(venv, "python")
     variables = child_variables()
-    run_command([uv, "venv", "--no-config", "--python", PYTHON_VERSION, str(venv)], variables=variables, cwd=directory)
+    run_command(
+        [uv, "venv", "--no-config", "--python", PYTHON_VERSION, str(venv)],
+        variables=variables,
+        cwd=directory,
+    )
     values = {
         "python": str(python),
         "environment": str(directory),
@@ -190,7 +206,11 @@ def install_tool(tool: Tool) -> tuple[Environment, InstallResult]:
         run_command([_expand(part, values) for part in command], variables=variables, cwd=directory)
     variables = dict(variables)
     variables["PATH"] = os.pathsep.join(
-        [str(python.parent), *(str(directory / part) for part in tool.path), variables.get("PATH", "")]
+        [
+            str(python.parent),
+            *(str(directory / part) for part in tool.path),
+            variables.get("PATH", ""),
+        ]
     )
     variables.update({name: _expand(value, values) for name, value in (tool.env or {}).items()})
     return Environment(directory, python, venv, python_version, variables), install

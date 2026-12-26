@@ -24,7 +24,7 @@ class ExtractorDiscoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             imported = root / "imported"
-            module_source = f'''from pathlib import Path
+            module_source = f"""from pathlib import Path
 from site2md.extractors.v1 import Extraction, RecordCandidate
 
 Path({str(imported)!r}).write_text("imported", encoding="utf-8")
@@ -45,7 +45,7 @@ def create_extractor():
     global created
     created += 1
     return SyntheticExtractor(created)
-'''
+"""
             _install_provider(
                 root,
                 distribution_name="synthetic-provider",
@@ -55,9 +55,7 @@ def create_extractor():
             )
 
             with _installed(root, "synthetic_provider"):
-                info = next(
-                    item for item in list_extractors() if item.id == "example.synthetic"
-                )
+                info = next(item for item in list_extractors() if item.id == "example.synthetic")
 
                 self.assertFalse(imported.exists())
                 self.assertEqual(info.status, "available")
@@ -94,9 +92,7 @@ def create_extractor():
                 )
 
             with _installed(root, "conflicting_provider_0", "conflicting_provider_1"):
-                conflicts = [
-                    item for item in list_extractors() if item.id == "example.conflict"
-                ]
+                conflicts = [item for item in list_extractors() if item.id == "example.conflict"]
                 with self.assertRaises(ExtractionError) as raised:
                     extract("# Never imported\n", "example.conflict")
 
@@ -116,14 +112,14 @@ def create_extractor():
     def test_unrelated_malformed_provider_does_not_block_selection(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
-            valid_source = '''from site2md.extractors.v1 import Extraction, RecordCandidate
+            valid_source = """from site2md.extractors.v1 import Extraction, RecordCandidate
 class WorkingExtractor:
     def extract(self, document):
         first = document.sections[0].nodes[0]
         return Extraction(records=(RecordCandidate(value={"instance": 1}, provenance=(first.span,)),))
 def create_extractor():
     return WorkingExtractor()
-'''
+"""
             _install_provider(
                 root,
                 distribution_name="working-provider",
@@ -142,9 +138,7 @@ def create_extractor():
 
             with _installed(root, "working_provider", "malformed_provider"):
                 entries = {
-                    item.id: item
-                    for item in list_extractors()
-                    if item.id.startswith("example.")
+                    item.id: item for item in list_extractors() if item.id.startswith("example.")
                 }
                 result = extract("# Working\n", "example.working")
 
@@ -222,9 +216,7 @@ def create_extractor():
                     module_source=source,
                     manifest=manifest,
                 )
-                with _installed(root, module), self.assertRaises(
-                    ExtractionError
-                ) as raised:
+                with _installed(root, module), self.assertRaises(ExtractionError) as raised:
                     extract("# Failure\n", extractor_id)
                 self.assertEqual(raised.exception.code, code)
                 if cause is not None:
@@ -274,9 +266,7 @@ class ExtractionContractTests(unittest.TestCase):
                 )
                 module = f"schema_{suffix.replace('-', '_')}_provider"
                 with _installed(root, module):
-                    info = next(
-                        item for item in list_extractors() if item.id == extractor_id
-                    )
+                    info = next(item for item in list_extractors() if item.id == extractor_id)
                     with self.assertRaises(ExtractionError) as raised:
                         extract("# Must not execute\n", extractor_id)
 
@@ -295,20 +285,18 @@ class ExtractionContractTests(unittest.TestCase):
                 "required": ["instance"],
                 "properties": {
                     "instance": {"type": "string", "format": "uuid"},
-                    "literal": {
-                        "const": {"$ref": "https://example.test/instance-data"}
-                    },
+                    "literal": {"const": {"$ref": "https://example.test/instance-data"}},
                 },
             }
         }
         schema["items"] = {"$ref": "#/$defs/record"}
-        source = '''from site2md.extractors.v1 import Extraction, RecordCandidate
+        source = """from site2md.extractors.v1 import Extraction, RecordCandidate
 class LocalReferenceExtractor:
     def extract(self, document):
         return Extraction(records=(RecordCandidate(value={"instance": "not-a-uuid"}, provenance=(document.sections[0].nodes[0].span,)),))
 def create_extractor():
     return LocalReferenceExtractor()
-'''
+"""
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             _install_provider(
@@ -328,14 +316,14 @@ def create_extractor():
         )
 
     def test_collection_schema_controls_zero_records_and_array_constraints(self) -> None:
-        source = '''from site2md.extractors.v1 import Extraction, RecordCandidate
+        source = """from site2md.extractors.v1 import Extraction, RecordCandidate
 class CollectionExtractor:
     def extract(self, document):
         records = () if INSTANCE is None else (RecordCandidate(value={"instance": INSTANCE}, provenance=(document.sections[0].nodes[0].span,)),)
         return Extraction(records=records)
 def create_extractor():
     return CollectionExtractor()
-'''
+"""
         cases = (("zero", None, None, True), ("minimum", 1, 2, False))
         for suffix, instance, minimum, succeeds in cases:
             with self.subTest(case=suffix), tempfile.TemporaryDirectory() as temp_dir:
@@ -384,9 +372,7 @@ def create_extractor():
                 manifest=manifest,
             )
             with _installed(root, "invalid_version_provider"):
-                info = next(
-                    item for item in list_extractors() if item.id == extractor_id
-                )
+                info = next(item for item in list_extractors() if item.id == extractor_id)
 
         self.assertEqual(info.status, "unavailable")
         self.assertIn("PEP 440", info.detail)
@@ -398,7 +384,7 @@ def create_extractor():
         declaration = manifest["extractors"][0]
         schema = declaration["record_schema"]["schema"]
         schema["items"] = {"type": "object"}
-        source = '''from site2md.extractors.v1 import Extraction, RecordCandidate
+        source = """from site2md.extractors.v1 import Extraction, RecordCandidate
 class OrderedExtractor:
     def extract(self, document):
         span = document.sections[0].nodes[0].span
@@ -408,7 +394,7 @@ class OrderedExtractor:
         ))
 def create_extractor():
     return OrderedExtractor()
-'''
+"""
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             _install_provider(
@@ -443,9 +429,10 @@ class EntryPointsOnlyLookupTests(unittest.TestCase):
             root = Path(temp_dir)
             _install_shared_id_providers(root)
 
-            with _installed(root, "shared_id_provider"), self.assertRaises(
-                ExtractionError
-            ) as raised:
+            with (
+                _installed(root, "shared_id_provider"),
+                self.assertRaises(ExtractionError) as raised,
+            ):
                 extract("# Shared\n", "example.shared")
 
         self.assertEqual(raised.exception.code, "site2md.extractor_conflict")
@@ -655,9 +642,7 @@ class ExtractorsCliTests(unittest.TestCase):
                 environment = os.environ.copy()
                 existing_path = environment.get("PYTHONPATH")
                 environment["PYTHONPATH"] = (
-                    f"{root}{os.pathsep}{existing_path}"
-                    if existing_path
-                    else str(root)
+                    f"{root}{os.pathsep}{existing_path}" if existing_path else str(root)
                 )
                 environment["PYTHONHASHSEED"] = seed
                 environment["PYTHONIOENCODING"] = "utf-8"
@@ -769,14 +754,14 @@ def _install_shared_id_providers(root: Path, *, with_manifest_only: bool = True)
         distribution_name="valid-provider",
         extractor_id="example.shared",
         module_name="shared_id_provider",
-        module_source='''from site2md.extractors.v1 import Extraction, RecordCandidate
+        module_source="""from site2md.extractors.v1 import Extraction, RecordCandidate
 class SharedExtractor:
     def extract(self, document):
         first = document.sections[0].nodes[0]
         return Extraction(records=(RecordCandidate(value={"instance": 1}, provenance=(first.span,)),))
 def create_extractor():
     return SharedExtractor()
-''',
+""",
     )
     if with_manifest_only:
         _install_provider(
@@ -806,9 +791,7 @@ def _install_provider(
     dist_info = root / f"{normalized_name}-2.3.0.dist-info"
     dist_info.mkdir()
     (dist_info / "METADATA").write_text(
-        "Metadata-Version: 2.1\n"
-        f"Name: {distribution_name}\n"
-        "Version: 2.3.0\n",
+        f"Metadata-Version: 2.1\nName: {distribution_name}\nVersion: 2.3.0\n",
         encoding="utf-8",
     )
     if declares_entry_point:

@@ -78,7 +78,9 @@ class BuildMessageTests(InstalledCliTestCase):
             self.assertEqual(lines, self.local_lines(pages, output))
             self.assertIn("Hello", output.read_text(encoding="utf-8"))
 
-    def test_local_build_keeps_the_separator_before_a_folder_that_starts_with_a_bracket(self) -> None:
+    def test_local_build_keeps_the_separator_before_a_folder_that_starts_with_a_bracket(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             pages = self.write_page(root / "[x]")
@@ -96,7 +98,9 @@ class BuildMessageTests(InstalledCliTestCase):
 
                 self.assertEqual(lines, [f"Error: Input '{name}' does not exist."])
 
-    def test_site_build_with_a_failing_link_that_closes_a_tag_prints_its_warning_and_exits_0(self) -> None:
+    def test_site_build_with_a_failing_link_that_closes_a_tag_prints_its_warning_and_exits_0(
+        self,
+    ) -> None:
         entry = b'<html><body><main><p>Entry</p><a href="/item[/x]">one</a></main></body></html>'
         routes: dict[str, Route] = {
             "/entry": (200, HTML, entry),
@@ -118,7 +122,10 @@ class BuildMessageTests(InstalledCliTestCase):
             self.assertEqual(
                 lines,
                 [
-                    f"Warning: Could not fetch {server.origin}/item[/x]: Final response returned HTTP 404.",
+                    (
+                        f"Warning: Could not fetch {server.origin}/item[/x]: "
+                        "Final response returned HTTP 404."
+                    ),
                     "Fetched 1; skipped 0; failed 1.",
                     f"Success! Markdown created at {output}",
                 ],

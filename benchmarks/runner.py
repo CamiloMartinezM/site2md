@@ -43,7 +43,9 @@ BUILT_IN_EXTRACTOR = "site2md.scrapethissite.countries"
 
 def _program_version(program: str) -> str:
     """Return the version that `<program> --version` prints as its second word."""
-    completed = subprocess.run([program, "--version"], capture_output=True, text=True, encoding="utf-8", check=True)
+    completed = subprocess.run(
+        [program, "--version"], capture_output=True, text=True, encoding="utf-8", check=True
+    )
     return completed.stdout.split()[1]
 
 
@@ -52,7 +54,9 @@ def _load_reference() -> JsonValue:
     try:
         reference: JsonValue = json.loads(REFERENCE.read_text(encoding="utf-8"))
     except OSError as error:
-        raise HarnessError(f"there is no reference ({error}): run `python -m benchmarks reference` first") from error
+        raise HarnessError(
+            f"there is no reference ({error}): run `python -m benchmarks reference` first"
+        ) from error
     return reference
 
 
@@ -73,7 +77,9 @@ def _read_output(work: Path, solution: Solution) -> str:
     return output.read_text(encoding="utf-8")
 
 
-def _crawl_difference(status: int, work: Path, solution: Solution, reference: JsonValue) -> str | None:
+def _crawl_difference(
+    status: int, work: Path, solution: Solution, reference: JsonValue
+) -> str | None:
     """Return why a crawl doesn't count as working, or None when its output matches the reference."""
     if status != 0:
         return f"the solution exited with status {status}, so it does not count as working"
@@ -89,14 +95,20 @@ def build_command(solution: Solution, url: str) -> str:
     try:
         commands = [step.run.format_map({"url": url}) for step in solution.steps]
     except KeyError as error:
-        raise HarnessError(f"unknown placeholder {error} in a step; only {{url}} is available") from error
+        raise HarnessError(
+            f"unknown placeholder {error} in a step; only {{url}} is available"
+        ) from error
     if solution.output_file is None:
         commands[-1] += f" > {OUTPUT_FILE}"
     return " && ".join(commands)
 
 
 def run_crawl(
-    tool: Tool, environment: Environment, page: Path, reference: JsonValue, format_python: PythonFormatter
+    tool: Tool,
+    environment: Environment,
+    page: Path,
+    reference: JsonValue,
+    format_python: PythonFormatter,
 ) -> tuple[CrawlResult, str | None]:
     """Run the crawl task once, untimed, and check its output and the server's request log."""
     solution = tool.tasks["crawl"]
@@ -104,7 +116,9 @@ def run_crawl(
     work = _prepare_work(tool, solution, f"{tool.id}-crawl")
     with FixtureServer(site.pages) as server:
         status = run_shell_command(
-            build_command(solution, server.origin + START_PATH), variables=environment.variables, cwd=work
+            build_command(solution, server.origin + START_PATH),
+            variables=environment.variables,
+            cwd=work,
         )
     difference = _crawl_difference(status, work, solution, reference)
     lines = count_solution(tool, "crawl", format_python=format_python)
@@ -132,7 +146,12 @@ def run_tool(tool: Tool) -> tuple[ToolResult, list[str]]:
     # A program can also run from inside a solution's script, as pandoc does, so check what the tool's folders hold.
     check_programs(
         [
-            *(program for task in tool.tasks.values() for step in task.steps for program in step.run.split()[:1]),
+            *(
+                program
+                for task in tool.tasks.values()
+                for step in task.steps
+                for program in step.run.split()[:1]
+            ),
             *path_programs(environment.directory / part for part in tool.path),
         ],
         path=environment.variables["PATH"],
@@ -175,8 +194,13 @@ def run_tool(tool: Tool) -> tuple[ToolResult, list[str]]:
     }
     differences = [] if page_difference is None else [f"page task: {page_difference}"]
     if "crawl" in tool.tasks:
-        print("Running the crawl task once. It isn't timed, and it waits as long as the tool's own delays.")
-        result["crawl"], crawl_difference = run_crawl(tool, environment, page, reference, format_python)
+        print(
+            "Running the crawl task once. It isn't timed, "
+            "and it waits as long as the tool's own delays."
+        )
+        result["crawl"], crawl_difference = run_crawl(
+            tool, environment, page, reference, format_python
+        )
         if crawl_difference is not None:
             differences.append(f"crawl task: {crawl_difference}")
     return result, differences
@@ -196,8 +220,13 @@ def build_reference() -> int:
             [site2md, "extract", BUILT_IN_EXTRACTOR, "page.md", "--output", "result.json"],
         ):
             run_command(command, variables=environment.variables, cwd=work)
-    result = expect_object(json.loads((work / "result.json").read_text(encoding="utf-8")), "extraction result")
-    records = [expect_object(record, "record")["value"] for record in expect_list(result["records"], "records")]
+    result = expect_object(
+        json.loads((work / "result.json").read_text(encoding="utf-8")), "extraction result"
+    )
+    records = [
+        expect_object(record, "record")["value"]
+        for record in expect_list(result["records"], "records")
+    ]
     # One record per line keeps the committed file readable and its diffs small.
     lines = ",\n".join(f"  {json.dumps(record, ensure_ascii=False)}" for record in records)
     write_atomically(REFERENCE, f"[\n{lines}\n]\n".encode())

@@ -55,7 +55,9 @@ class RunCrawlTests(unittest.TestCase):
         # run_crawl works in a folder named after the tool, inside the cache.
         self.addCleanup(shutil.rmtree, CACHE_DIRECTORY / "work" / "stub-crawl", ignore_errors=True)
 
-    def crawl(self, code: str, *, output_file: str | None = None) -> tuple[bool, list[str], str | None]:
+    def crawl(
+        self, code: str, *, output_file: str | None = None
+    ) -> tuple[bool, list[str], str | None]:
         """Run a one-step crawl solution that runs a Python program, and return what the task recorded."""
         script = self.folder / "solution.py"
         script.write_text(code, encoding="utf-8")
@@ -78,7 +80,9 @@ class RunCrawlTests(unittest.TestCase):
         matches, extra, difference = self.crawl("print('[]')\n")
         self.assertEqual((matches, extra, difference), (True, [], None))
 
-    def test_a_crawl_that_exits_with_an_error_is_recorded_as_not_working_with_what_it_fetched(self) -> None:
+    def test_a_crawl_that_exits_with_an_error_is_recorded_as_not_working_with_what_it_fetched(
+        self,
+    ) -> None:
         # The program fetches a decoy page of the generated site, then exits with status 3.
         code = (
             "import sys, urllib.request\n"
@@ -90,7 +94,9 @@ class RunCrawlTests(unittest.TestCase):
         self.assertEqual(extra, ["/level-3/page-1.html"])
         self.assertIn("exited with status 3", difference or "")
 
-    def test_a_crawl_that_exits_cleanly_but_writes_no_output_file_is_recorded_as_not_working(self) -> None:
+    def test_a_crawl_that_exits_cleanly_but_writes_no_output_file_is_recorded_as_not_working(
+        self,
+    ) -> None:
         matches, _, difference = self.crawl("pass\n", output_file="records.json")
         self.assertFalse(matches)
         self.assertIn("wrote no records.json", difference or "")

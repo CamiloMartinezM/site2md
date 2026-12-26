@@ -47,16 +47,25 @@ def archive_executable(folder: Path, destination: Path, *, version: str, platfor
 def main(argv: Sequence[str] | None = None) -> int:
     """Archive the built folder for this platform and the installed site2md version, then return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="the folder that executable/build.py wrote, dist/site2md")
+    parser.add_argument(
+        "folder", type=Path, help="the folder that executable/build.py wrote, dist/site2md"
+    )
     parser.add_argument("destination", type=Path, help="the folder that receives the archive")
-    parser.add_argument("--tag", help="the release tag, which must name the version that was built; empty for none")
+    parser.add_argument(
+        "--tag", help="the release tag, which must name the version that was built; empty for none"
+    )
     arguments = parser.parse_args(argv)
     if not arguments.folder.is_dir():
-        print(f"Error: Folder '{arguments.folder}' does not exist. Build it first.", file=sys.stderr)
+        print(
+            f"Error: Folder '{arguments.folder}' does not exist. Build it first.", file=sys.stderr
+        )
         return 1
     built_version = metadata.version("site2md")
     if arguments.tag and arguments.tag != f"v{built_version}":
-        print(f"Error: Tag '{arguments.tag}' does not name the built version {built_version}.", file=sys.stderr)
+        print(
+            f"Error: Tag '{arguments.tag}' does not name the built version {built_version}.",
+            file=sys.stderr,
+        )
         return 1
 
     archive = archive_executable(

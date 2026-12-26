@@ -240,7 +240,9 @@ class LooseListTests(InstalledCliTestCase):
         local_markdown = self.build_local(page)
         source, remote_markdown = self.build_remote(page)
 
-        self.assertEqual(local_markdown, f"\n\n<!-- Source: index.html -->\n\n{markdown}\n\n---\n\n")
+        self.assertEqual(
+            local_markdown, f"\n\n<!-- Source: index.html -->\n\n{markdown}\n\n---\n\n"
+        )
         self.assertEqual(remote_markdown, f"\n\n<!-- Source: {source} -->\n\n{markdown}\n\n---\n\n")
 
     def test_local_build_separates_the_items_of_a_list_of_paragraphs(self) -> None:

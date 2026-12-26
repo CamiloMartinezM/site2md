@@ -38,15 +38,13 @@ def extractors() -> None:
             )
         )
     widths = tuple(
-        max(len(header), *(len(row[index]) for row in rows))
-        for index, header in enumerate(headers)
+        max(len(header), *(len(row[index]) for row in rows)) for index, header in enumerate(headers)
     )
     lines = [
         "  ".join(header.ljust(widths[index]) for index, header in enumerate(headers)),
         "  ".join("-" * width for width in widths),
     ]
     lines.extend(
-        "  ".join(value.ljust(widths[index]) for index, value in enumerate(row))
-        for row in rows
+        "  ".join(value.ljust(widths[index]) for index, value in enumerate(row)) for row in rows
     )
     console.print("\n".join(lines), markup=False, soft_wrap=True)

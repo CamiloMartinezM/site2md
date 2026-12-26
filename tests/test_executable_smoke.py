@@ -84,7 +84,9 @@ class SmokeComparisonTests(unittest.TestCase):
         self.assertIn("exited 1", problems[0])
         self.assertIn("smoke.headings", problems[1])
 
-    def test_a_machine_without_a_browser_skips_the_browser_step_and_a_runner_in_ci_fails_it(self) -> None:
+    def test_a_machine_without_a_browser_skips_the_browser_step_and_a_runner_in_ci_fails_it(
+        self,
+    ) -> None:
         without_browser = {"SITE2MD_BROWSER": str(self.root / "no-such-browser")}
 
         with mock.patch.dict(os.environ, {**without_browser, "CI": ""}):
@@ -105,7 +107,9 @@ class BrowserSmokeTests(BrowserTestCase):
 
     def smoke(self, executable: list[str]) -> list[str]:
         """Return the problems that all the smoke steps, with the browser step, report for a stand-in."""
-        return run_smoke(PACKAGE, executable, providers=self.providers, work=self.work, with_browser=True)
+        return run_smoke(
+            PACKAGE, executable, providers=self.providers, work=self.work, with_browser=True
+        )
 
     def test_an_executable_that_behaves_like_the_package_has_no_problems(self) -> None:
         self.assertEqual(self.smoke(UNFROZEN), [])
@@ -126,7 +130,9 @@ class BrowserSmokeTests(BrowserTestCase):
 
         problems = self.smoke([sys.executable, str(wrapper)])
 
-        self.assertEqual(problems, ["build with --browser: the executable's output differs from the package's"])
+        self.assertEqual(
+            problems, ["build with --browser: the executable's output differs from the package's"]
+        )
 
 
 if __name__ == "__main__":

@@ -111,7 +111,9 @@ def _listing_problems(listing: _Run) -> list[str]:
     ]
 
 
-def _browser_problems(package: Sequence[str], executable: Sequence[str], *, work: Path) -> list[str]:
+def _browser_problems(
+    package: Sequence[str], executable: Sequence[str], *, work: Path
+) -> list[str]:
     """Build a page with --browser with both commands, which is the step that shows a module missing from the bundle."""
     try:
         find_browser()
@@ -126,7 +128,9 @@ def _browser_problems(package: Sequence[str], executable: Sequence[str], *, work
     with _serve(BROWSER_PAGE.read_bytes()) as url:
         arguments = ("build", url, "--browser", "--no-progress", "--output")
         package_run = _run(package, *arguments, package_markdown, output_file=package_markdown)
-        executable_run = _run(executable, *arguments, executable_markdown, output_file=executable_markdown)
+        executable_run = _run(
+            executable, *arguments, executable_markdown, output_file=executable_markdown
+        )
     problems = _compare("build with --browser", package_run, executable_run)
     # Both would be equal if neither ran the page's script.
     if not problems and BROWSER_PAGE_TEXT not in package_run.output:
@@ -152,7 +156,14 @@ def run_smoke(
     problems = _compare(
         "build",
         _run(package, "build", SITE, "--output", package_markdown, output_file=package_markdown),
-        _run(executable, "build", SITE, "--output", executable_markdown, output_file=executable_markdown),
+        _run(
+            executable,
+            "build",
+            SITE,
+            "--output",
+            executable_markdown,
+            output_file=executable_markdown,
+        ),
     )
     problems += _compare(
         "extract with the built-in Extractor",
@@ -182,7 +193,9 @@ def run_smoke(
 def main(argv: Sequence[str] | None = None) -> int:
     """Install the smoke provider with pip, smoke-test the built executable and return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("folder", type=Path, help="the folder that executable/build.py wrote, dist/site2md")
+    parser.add_argument(
+        "folder", type=Path, help="the folder that executable/build.py wrote, dist/site2md"
+    )
     folder = parser.parse_args(argv).folder
     executable = folder / ("site2md.exe" if sys.platform == "win32" else "site2md")
     if not executable.is_file():
@@ -194,7 +207,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         work = Path(temp_dir) / "work"
         work.mkdir()
         subprocess.run(
-            [sys.executable, "-m", "pip", "install", "--quiet", "--target", str(providers), str(PROVIDER)],
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--quiet",
+                "--target",
+                str(providers),
+                str(PROVIDER),
+            ],
             check=True,
         )
         problems = run_smoke(

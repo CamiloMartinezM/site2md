@@ -91,9 +91,7 @@ class BuildExtractTests(InstalledCliTestCase):
         (pages / "index.html").write_text(html, encoding="utf-8")
         return pages
 
-    def extract_saved(
-        self, saved: Path, *options: object
-    ) -> subprocess.CompletedProcess[bytes]:
+    def extract_saved(self, saved: Path, *options: object) -> subprocess.CompletedProcess[bytes]:
         """Run site2md extract on a saved Markdown file and check that it succeeded."""
         separate = self.run_site2md_bytes("extract", COUNTRIES_ID, saved, *options)
         self.assertEqual(separate.returncode, 0, separate.stderr.decode())
@@ -271,7 +269,9 @@ class BuildExtractTests(InstalledCliTestCase):
 
                     self.assertEqual(built.returncode, 0, built.stderr.decode())
                     self.assertEqual(built.stdout, self.extract_saved(saved).stdout)
-                    names = [record["value"]["name"] for record in json.loads(built.stdout)["records"]]
+                    names = [
+                        record["value"]["name"] for record in json.loads(built.stdout)["records"]
+                    ]
                     self.assertEqual(names, ["Curaçao", "Aruba"])
 
     def test_options_that_need_extract_fail_before_any_request(self) -> None:
@@ -315,7 +315,9 @@ class BuildExtractTests(InstalledCliTestCase):
 
             self.assertEqual(built.returncode, 1)
             self.assertEqual(built.stdout, b"")
-            self.assertIn(f"Extract output folder '{missing}' does not exist.", built.stderr.decode())
+            self.assertIn(
+                f"Extract output folder '{missing}' does not exist.", built.stderr.decode()
+            )
             self.assertEqual(server.requests, [])
             self.assertFalse((root / "page.md").exists())
 

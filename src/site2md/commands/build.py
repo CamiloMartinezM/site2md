@@ -38,7 +38,9 @@ class _BuildConsole:
     def __init__(self, *, use_stderr: bool, with_progress: bool) -> None:
         self._use_stderr = use_stderr
         # Both variables can make Rich treat a pipe or a file as a terminal.
-        self._is_plain = not with_progress and not {"FORCE_COLOR", "TTY_COMPATIBLE"} & os.environ.keys()
+        self._is_plain = (
+            not with_progress and not {"FORCE_COLOR", "TTY_COMPATIBLE"} & os.environ.keys()
+        )
         self._rich: Console | None = None
 
     @property
@@ -66,11 +68,15 @@ class _BuildConsole:
     def _rich_message(self, template: str, texts: list[str]) -> Text:
         """Return the message with its markup read and its values put in after, so that Rich never reads them."""
         message = self.rich.render_str(
-            _fill(template, [_PLACEHOLDER * len(text) for text in texts]), emoji=False, highlight=False
+            _fill(template, [_PLACEHOLDER * len(text) for text in texts]),
+            emoji=False,
+            highlight=False,
         )
         characters = iter("".join(texts))
         # The text keeps its length, so the styles stay where the markup put them.
-        message.plain = "".join(next(characters) if char == _PLACEHOLDER else char for char in message.plain)
+        message.plain = "".join(
+            next(characters) if char == _PLACEHOLDER else char for char in message.plain
+        )
         # Highlight the message as Rich does a string, with the markup's styles over the highlight's.
         highlighted = self.rich.highlighter(message.plain)
         highlighted.copy_styles(message)
@@ -95,7 +101,9 @@ def _is_terminal(stream: TextIO) -> bool:
 def _fill(template: str, fields: list[str]) -> str:
     """Return the template with each {} replaced by the next field."""
     pieces = template.split("{}")
-    return pieces[0] + "".join(field + piece for field, piece in zip(fields, pieces[1:], strict=True))
+    return pieces[0] + "".join(
+        field + piece for field, piece in zip(fields, pieces[1:], strict=True)
+    )
 
 
 def _plain_line(template: str, texts: list[str], *, soft_wrap: bool) -> str | None:
@@ -269,7 +277,9 @@ def build(
         threading.Thread(target=_preload_extraction, daemon=True).start()
 
     if is_remote:
-        with _progress_bar(console, "[cyan]Building remote page...", 1, is_shown=progress) as advance:
+        with _progress_bar(
+            console, "[cyan]Building remote page...", 1, is_shown=progress
+        ) as advance:
             try:
                 summary = build_remote(
                     RemoteBuildRequest(

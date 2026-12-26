@@ -58,7 +58,8 @@ def _results_row(tool: Tool, result: ToolResult, footnotes: Footnotes) -> list[s
         "yes" if page["matches"] else "no",
         footnotes.mark(time_text(page["time"]), column_notes(tool, "time")),
         footnotes.mark(
-            str(page["lines"]["counted"]), [*column_notes(tool, "lines"), *local_only_notes(page["lines"])]
+            str(page["lines"]["counted"]),
+            [*column_notes(tool, "lines"), *local_only_notes(page["lines"])],
         ),
         footnotes.mark(size_text(result["install"]["size_bytes"]), column_notes(tool, "size")),
         str(len(result["install"]["packages"])),
@@ -104,8 +105,9 @@ def local_only_notes(lines: LinesResult) -> list[str]:
     named = ", ".join(f"`{line}`" for line in lines["local_only"])
     return [
         (
-            f"Not counted: {named}. The harness passes the local server's 127.0.0.1 URL on the command line, "
-            "and this code only reads it. A solution for the live site writes the URL inline."
+            f"Not counted: {named}. The harness passes the local server's 127.0.0.1 URL "
+            "on the command line, and this code only reads it. "
+            "A solution for the live site writes the URL inline."
         )
     ]
 
@@ -114,11 +116,15 @@ def measured_tools(tools: Sequence[Tool], results: Mapping[str, ToolResult]) -> 
     """Return the tools that have results, in the order of #40 and then any others by name."""
     return sorted(
         (tool for tool in tools if tool.id in results),
-        key=lambda tool: (TOOL_ORDER.index(tool.id), "") if tool.id in TOOL_ORDER else (len(TOOL_ORDER), tool.id),
+        key=lambda tool: (
+            (TOOL_ORDER.index(tool.id), "") if tool.id in TOOL_ORDER else (len(TOOL_ORDER), tool.id)
+        ),
     )
 
 
-def markdown_table(headers: Sequence[str], rows: Sequence[Sequence[str]], footnotes: Footnotes) -> str:
+def markdown_table(
+    headers: Sequence[str], rows: Sequence[Sequence[str]], footnotes: Footnotes
+) -> str:
     """Render a Markdown table, with the notes that its cells cite listed under it."""
     lines = [
         f"| {' | '.join(headers)} |",
@@ -133,7 +139,9 @@ def markdown_table(headers: Sequence[str], rows: Sequence[Sequence[str]], footno
 def render_results(tools: Sequence[Tool], results: Mapping[str, ToolResult]) -> str:
     """Render the results table, one row per tool that has results, with numbered footnotes."""
     footnotes = Footnotes()
-    rows = [_results_row(tool, results[tool.id], footnotes) for tool in measured_tools(tools, results)]
+    rows = [
+        _results_row(tool, results[tool.id], footnotes) for tool in measured_tools(tools, results)
+    ]
     return markdown_table(HEADERS, rows, footnotes)
 
 
@@ -157,7 +165,8 @@ def render_generated(
         f"The page copy was downloaded on {page_date}. Its SHA-256 is `{page_sha256}`.\n\n"
         "### Machine and software\n\n"
         f"- OS: {_distinct(results, lambda result: result['environment']['os'])}\n"
-        f"- Python in the tool environments: {_distinct(results, lambda result: result['environment']['python'])}\n"
+        "- Python in the tool environments: "
+        f"{_distinct(results, lambda result: result['environment']['python'])}\n"
         f"- hyperfine: {_distinct(results, lambda result: result['environment']['hyperfine'])}\n"
         f"- uv: {_distinct(results, lambda result: result['environment']['uv'])}\n"
         f"- ruff, which formats the Python before its lines are counted: "
@@ -180,5 +189,7 @@ def splice_generated(document: str, generated: str, *, block: str = "generated")
     start = document.find(start_marker)
     end = document.find(end_marker)
     if start == -1 or end < start:
-        raise ValueError(f"the document needs a {start_marker} line followed by an {end_marker} line")
+        raise ValueError(
+            f"the document needs a {start_marker} line followed by an {end_marker} line"
+        )
     return f"{document[: start + len(start_marker)]}\n{generated}{document[end:]}"

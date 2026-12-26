@@ -39,24 +39,34 @@ class ArchiveExecutableTests(unittest.TestCase):
             zip_file.extractall(self.unpacked)
 
         self.assertEqual(archive.name, "site2md-0.5.0-windows-x86_64.zip")
-        self.assertEqual([path.name for path in self.unpacked.iterdir()], ["site2md-0.5.0-windows-x86_64"])
+        self.assertEqual(
+            [path.name for path in self.unpacked.iterdir()], ["site2md-0.5.0-windows-x86_64"]
+        )
         folder = self.unpacked / "site2md-0.5.0-windows-x86_64"
         self.assertEqual(
-            sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()),
+            sorted(
+                path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()
+            ),
             ["_internal/base_library.zip", "_internal/site2md/extraction.json", "site2md.exe"],
         )
 
-    def test_the_linux_archive_is_a_tar_gz_that_unpacks_to_one_folder_of_the_same_name(self) -> None:
+    def test_the_linux_archive_is_a_tar_gz_that_unpacks_to_one_folder_of_the_same_name(
+        self,
+    ) -> None:
         archive = self.archive("linux", "site2md")
 
         with tarfile.open(archive) as tar_file:
             tar_file.extractall(self.unpacked, filter="data")
 
         self.assertEqual(archive.name, "site2md-0.5.0-linux-x86_64.tar.gz")
-        self.assertEqual([path.name for path in self.unpacked.iterdir()], ["site2md-0.5.0-linux-x86_64"])
+        self.assertEqual(
+            [path.name for path in self.unpacked.iterdir()], ["site2md-0.5.0-linux-x86_64"]
+        )
         folder = self.unpacked / "site2md-0.5.0-linux-x86_64"
         self.assertEqual(
-            sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()),
+            sorted(
+                path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()
+            ),
             ["_internal/base_library.zip", "_internal/site2md/extraction.json", "site2md"],
         )
 
@@ -142,7 +152,9 @@ def _write_onedir_folder(folder: Path, executable_name: str) -> None:
     (folder / executable_name).write_bytes(b"#!/bin/sh\nexit 0\n")
     (folder / executable_name).chmod(0o755)
     (folder / "_internal" / "base_library.zip").write_bytes(b"library")
-    (folder / "_internal" / "site2md" / "extraction.json").write_text('{"schema": true}\n', encoding="utf-8")
+    (folder / "_internal" / "site2md" / "extraction.json").write_text(
+        '{"schema": true}\n', encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

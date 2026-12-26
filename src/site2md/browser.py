@@ -49,7 +49,8 @@ _REMOVE_ATTEMPTS = 20
 _REASON_LENGTH = 300
 # The address, the doctype and the markup of the document as it stands, which the page's scripts have changed.
 _READ_DOCUMENT = (
-    "[document.location.href, (document.doctype ? '<!DOCTYPE ' + document.doctype.name + '>\\n' : '')"
+    "[document.location.href, (document.doctype ? "
+    "'<!DOCTYPE ' + document.doctype.name + '>\\n' : '')"
     " + document.documentElement.outerHTML]"
 )
 _DOCUMENT_REQUESTS = [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}]
@@ -124,7 +125,12 @@ class _Browser:
             temp_folder.mkdir()
             with self._log_path.open("wb") as log:
                 self._process = _start(
-                    program, profile, log, commands_read, answers_write, _browser_environment(temp_folder)
+                    program,
+                    profile,
+                    log,
+                    commands_read,
+                    answers_write,
+                    _browser_environment(temp_folder),
                 )
         except OSError as error:
             os.close(self._commands)
@@ -232,10 +238,16 @@ class _Page:
         """Attach to the browser's page, and set it up: no downloads, a new User-Agent, and a view of redirects."""
         targets = self.call("Target.getTargets", in_page=False)["targetInfos"]
         pages = [target["targetId"] for target in targets if target["type"] == "page"]
-        target_id = pages[0] if pages else self.call("Target.createTarget", in_page=False, url="about:blank")["targetId"]
+        target_id = (
+            pages[0]
+            if pages
+            else self.call("Target.createTarget", in_page=False, url="about:blank")["targetId"]
+        )
         # A flat session carries a session id on every command to the page, as the protocol advises.
         self._target_id = target_id
-        self._session = self.call("Target.attachToTarget", in_page=False, targetId=target_id, flatten=True)["sessionId"]
+        self._session = self.call(
+            "Target.attachToTarget", in_page=False, targetId=target_id, flatten=True
+        )["sessionId"]
         self._sessions.add(self._session)
         self.call("Browser.setDownloadBehavior", in_page=False, behavior="deny")
         self.call("Page.enable")
@@ -258,14 +270,19 @@ class _Page:
         deadline = time.monotonic() + _CLOSE_SECONDS
         # A request that starts after the sessions have ended has the browser's own User-Agent, so nothing may start then.
         with suppress(_PipeClosed, TimeoutError):
-            targets = self._wait_for_answer(self._send("Target.getTargets", {}, session=None), deadline)
+            targets = self._wait_for_answer(
+                self._send("Target.getTargets", {}, session=None), deadline
+            )
             workers = [
                 target["targetId"]
                 for target in targets.get("result", {}).get("targetInfos", [])
                 if target["type"] in _WORKER_TARGET_TYPES
             ]
             for target_id in workers:
-                self._wait_for_answer(self._send("Target.closeTarget", {"targetId": target_id}, session=None), deadline)
+                self._wait_for_answer(
+                    self._send("Target.closeTarget", {"targetId": target_id}, session=None),
+                    deadline,
+                )
             self._send("Target.closeTarget", {"targetId": self._target_id}, session=None)
             while self._session in self._sessions:
                 self._handle(self.browser.receive(deadline))
@@ -308,7 +325,9 @@ class _Page:
         """Wait, in the page's real time, until an element matches the selector."""
         expression = _match_expression(selector)
         try:
-            while not self.call("Runtime.evaluate", expression=expression, returnByValue=True)["result"].get("value"):
+            while not self.call("Runtime.evaluate", expression=expression, returnByValue=True)[
+                "result"
+            ].get("value"):
                 if time.monotonic() >= self.deadline:
                     raise TimeoutError
                 self._listen(_SELECTOR_POLL_SECONDS)
@@ -343,7 +362,9 @@ class _Page:
     def navigation_failure(self, navigation: DevToolsMessage) -> RemoteFetchError:
         """Describe why a navigation failed, in the words of a plain fetch where it has some."""
         if navigation.get("isDownload"):
-            return RemoteFetchError("Final response is a download, which the browser refuses, not a page.")
+            return RemoteFetchError(
+                "Final response is a download, which the browser refuses, not a page."
+            )
         return downloader.unavailable_response(navigation["errorText"])
 
     def _listen(self, seconds: float) -> None:
@@ -399,7 +420,10 @@ class _Page:
             self.document_response = parameters
         elif method == "Network.loadingFinished":
             self._finished_request_ids.add(parameters["requestId"])
-        elif method == "Network.loadingFailed" and parameters.get("requestId") in self._document_network_ids:
+        elif (
+            method == "Network.loadingFailed"
+            and parameters.get("requestId") in self._document_network_ids
+        ):
             # A navigation that another one replaces is cancelled, and is not a failure.
             if not parameters.get("canceled") and self.failure is None:
                 self.failure = downloader.unavailable_response(parameters["errorText"])
@@ -440,7 +464,11 @@ class _Page:
         command: DevToolsMessage = {"requestId": parameters["requestId"]}
         if headers.get("User-Agent") != self._user_agent:
             # The headers that come with the command replace all of the request's.
-            kept = [{"name": name, "value": value} for name, value in headers.items() if name.lower() != "user-agent"]
+            kept = [
+                {"name": name, "value": value}
+                for name, value in headers.items()
+                if name.lower() != "user-agent"
+            ]
             command["headers"] = [*kept, {"name": "User-Agent", "value": self._user_agent}]
         self._send("Fetch.continueRequest", command, session=None)
 
@@ -480,7 +508,9 @@ def _candidates() -> Iterator[str | None]:
         yield from _app_paths("chrome.exe")
         yield from _app_paths("msedge.exe")
         # A Chromium build registers the same key as Chrome, so it can only be found by where it installs.
-        yield str(Path(os.environ.get("LOCALAPPDATA", "")) / "Chromium" / "Application" / "chrome.exe")
+        yield str(
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Chromium" / "Application" / "chrome.exe"
+        )
     elif sys.platform == "darwin":
         yield "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
         yield "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
@@ -509,7 +539,12 @@ def _browser_environment(temp_folder: Path) -> dict[str, str]:
 
 
 def _start(
-    program: str, profile: Path, log: BinaryIO, commands_read: int, answers_write: int, environment: dict[str, str]
+    program: str,
+    profile: Path,
+    log: BinaryIO,
+    commands_read: int,
+    answers_write: int,
+    environment: dict[str, str],
 ) -> _Process:
     """Start the browser, which reads commands from the first pipe and writes its answers to the second."""
     arguments = [program, *BROWSER_SWITCHES, f"--user-data-dir={profile}"]
@@ -566,7 +601,12 @@ def _response_headers(response: DevToolsMessage) -> Message:
 
 
 def _read_page(
-    browser: _Browser, url: str, *, accounting: ResponseAccounting, deadline: float, wait_for: str | None
+    browser: _Browser,
+    url: str,
+    *,
+    accounting: ResponseAccounting,
+    deadline: float,
+    wait_for: str | None,
 ) -> tuple[str, str]:
     """Load a URL, let the page's scripts run, and return the address that the browser ends on and the page's markup."""
     page = _Page(browser, deadline=deadline)
@@ -603,7 +643,9 @@ def _remove_folder(folder: Path) -> None:
             return
         except OSError as error:
             if attempt == _REMOVE_ATTEMPTS - 1:
-                raise BrowserCleanupError(f"Could not remove the browser's temporary folder '{folder}': {error}") from error
+                raise BrowserCleanupError(
+                    f"Could not remove the browser's temporary folder '{folder}': {error}"
+                ) from error
             time.sleep(0.1)
         else:
             return
@@ -621,7 +663,8 @@ def find_browser() -> str:
         if candidate and Path(candidate).is_file():
             return candidate
     raise RemoteFetchError(
-        "No Chrome, Edge or Chromium found. Set SITE2MD_BROWSER to the path of a Chromium-based browser."
+        "No Chrome, Edge or Chromium found. "
+        "Set SITE2MD_BROWSER to the path of a Chromium-based browser."
     )
 
 
@@ -645,7 +688,9 @@ def fetch_with_browser(
         deadline = time.monotonic() + downloader.REQUEST_TIMEOUT_SECONDS
         browser = _Browser(program, folder, profile.resolve() if profile else folder / "profile")
         try:
-            final_url, markup = _read_page(browser, url, accounting=accounting, deadline=deadline, wait_for=wait_for)
+            final_url, markup = _read_page(
+                browser, url, accounting=accounting, deadline=deadline, wait_for=wait_for
+            )
         except TimeoutError:
             raise downloader.unavailable_response("timed out") from None
         except _PipeClosed:

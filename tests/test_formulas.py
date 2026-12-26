@@ -62,7 +62,9 @@ class FormulaConversionTests(PageBuildTestCase):
     def test_remote_build_keeps_the_characters_of_a_formula(self) -> None:
         source, markdown = self.build_remote(PAGE_START + FORMULA_PARAGRAPHS + PAGE_END)
 
-        self.assertEqual(markdown, f"\n\n<!-- Source: {source} -->\n\n{FORMULA_MARKDOWN}\n\n---\n\n")
+        self.assertEqual(
+            markdown, f"\n\n<!-- Source: {source} -->\n\n{FORMULA_MARKDOWN}\n\n---\n\n"
+        )
 
     def test_both_routes_of_the_converter_keep_the_characters_of_a_formula(self) -> None:
         page = PAGE_START + SECOND_PARSE_MARKER + FORMULA_PARAGRAPHS + PAGE_END
@@ -90,7 +92,9 @@ class FormulaConversionTests(PageBuildTestCase):
     def test_prose_around_a_formula_in_one_text_node_is_escaped_as_before(self) -> None:
         markdown = self.build_local(PAGE_START + MIXED_PARAGRAPH + PAGE_END)
 
-        self.assertEqual(markdown, f"\n\n<!-- Source: index.html -->\n\n{MIXED_MARKDOWN}\n\n---\n\n")
+        self.assertEqual(
+            markdown, f"\n\n<!-- Source: index.html -->\n\n{MIXED_MARKDOWN}\n\n---\n\n"
+        )
 
 
 class FormulaExtractionTests(unittest.TestCase):
@@ -122,7 +126,9 @@ class FormulaExtractionTests(unittest.TestCase):
             [document.source_text(node.span) for node in formulas],
             ["$a*b*c$", "\\(m_a * m_b\\)"],
         )
-        self.assertEqual([(node.span.start_line, node.span.end_line) for node in formulas], [(3, 3)] * 2)
+        self.assertEqual(
+            [(node.span.start_line, node.span.end_line) for node in formulas], [(3, 3)] * 2
+        )
 
     def test_display_formula_over_several_lines_keeps_exact_spans_for_every_line_ending(
         self,

@@ -160,11 +160,21 @@ class BrowserBuildTests(BrowserTestCase):
     """Build pages with --browser against the local server, with pages whose scripts make the content."""
 
     def build(
-        self, url: str, output: Path, *options: object, extra_environment: dict[str, str] | None = None
+        self,
+        url: str,
+        output: Path,
+        *options: object,
+        extra_environment: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Run build --browser for a URL and return the result."""
         return self.run_site2md(
-            "build", url, "--browser", "--output", output, "--no-progress", *options,
+            "build",
+            url,
+            "--browser",
+            "--output",
+            output,
+            "--no-progress",
+            *options,
             timeout=90,
             extra_environment=extra_environment,
         )
@@ -187,33 +197,50 @@ class BrowserBuildTests(BrowserTestCase):
             self.assertIn("| Film 16 | 1 |", markdown)
             self.assertEqual(markdown.count("| Film "), 16)
             # The browser asks for the page, for what the page asks for and for its icon.
-            self.assertEqual(sorted(set(server.requests)), ["/favicon.ico", "/films", "/films.json"])
+            self.assertEqual(
+                sorted(set(server.requests)), ["/favicon.ico", "/films", "/films.json"]
+            )
 
     def test_both_command_line_paths_give_the_same_result(self) -> None:
         # build binds a plain command line itself, and leaves --name=value to cyclopts.
-        routes: dict[str, Route] = {"/page": (200, HTML, script_page('document.body.append("Built");'))}
+        routes: dict[str, Route] = {
+            "/page": (200, HTML, script_page('document.body.append("Built");'))
+        }
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             separate = Path(temp_dir) / "separate.md"
             joined = Path(temp_dir) / "joined.md"
 
-            plain = self.run_site2md("build", f"{server.origin}/page", "--browser", "--output", separate)
-            through_cyclopts = self.run_site2md("build", f"{server.origin}/page", "--browser", f"--output={joined}")
+            plain = self.run_site2md(
+                "build", f"{server.origin}/page", "--browser", "--output", separate
+            )
+            through_cyclopts = self.run_site2md(
+                "build", f"{server.origin}/page", "--browser", f"--output={joined}"
+            )
 
             self.assertEqual(plain.returncode, 0, plain.stdout + plain.stderr)
-            self.assertEqual(through_cyclopts.returncode, 0, through_cyclopts.stdout + through_cyclopts.stderr)
+            self.assertEqual(
+                through_cyclopts.returncode, 0, through_cyclopts.stdout + through_cyclopts.stderr
+            )
             self.assertEqual(separate.read_bytes(), joined.read_bytes())
             self.assertIn("Built", separate.read_text(encoding="utf-8"))
-            self.assertEqual(plain.stdout.replace("separate.md", "joined.md"), through_cyclopts.stdout)
+            self.assertEqual(
+                plain.stdout.replace("separate.md", "joined.md"), through_cyclopts.stdout
+            )
 
     def test_a_browser_build_loads_the_browser_module(self) -> None:
         # The counterpart of the start-up test that a build without --browser never loads it.
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             root = Path(temp_dir)
             log = root / "modules.json"
             environment = self.startup_hook_environment(root, RECORD_MODULES_HOOK)
             environment["SITE2MD_MODULE_LOG"] = str(log)
 
-            result = self.build(f"{server.origin}/page", root / "out.md", extra_environment=environment)
+            result = self.build(
+                f"{server.origin}/page", root / "out.md", extra_environment=environment
+            )
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("site2md.browser", json.loads(log.read_text(encoding="utf-8")))
@@ -226,7 +253,9 @@ class BrowserBuildTests(BrowserTestCase):
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "films.md"
 
-            result = self.run_site2md("build", f"{server.origin}/films", "--output", output, "--no-progress")
+            result = self.run_site2md(
+                "build", f"{server.origin}/films", "--output", output, "--no-progress"
+            )
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(server.requests, ["/films"])
@@ -265,10 +294,15 @@ class BrowserBuildTests(BrowserTestCase):
                     "</script></body></html>"
                 ).encode(),
             )
-            frame = b'<script>fetch("/from-frame").then(function () { parent.postMessage("done", "*"); });</script>'
+            frame = (
+                b'<script>fetch("/from-frame").then(function () {'
+                b' parent.postMessage("done", "*"); });</script>'
+            )
             routes["/frame"] = (200, HTML, b"<html><body>" + frame + b"</body></html>")
 
-            result = self.build(f"{server.origin}/page", Path(temp_dir) / "out.md", "--wait-for", "p.done")
+            result = self.build(
+                f"{server.origin}/page", Path(temp_dir) / "out.md", "--wait-for", "p.done"
+            )
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("/from-frame", server.requests)
@@ -281,9 +315,13 @@ class BrowserBuildTests(BrowserTestCase):
         page = script_page(
             'navigator.serviceWorker.register("/worker.js")'
             ".then(function () { return navigator.serviceWorker.ready; })"
-            '.then(function () { document.getElementById("content").innerHTML = "<p class=ready>Ready</p>"; });'
+            '.then(function () { document.getElementById("content").innerHTML = '
+            '"<p class=ready>Ready</p>"; });'
         )
-        worker = b'self.addEventListener("install", function (event) { event.waitUntil(fetch("/from-worker")); });'
+        worker = (
+            b'self.addEventListener("install", function (event) {'
+            b' event.waitUntil(fetch("/from-worker")); });'
+        )
         routes: dict[str, Route] = {
             "/page": (200, HTML, page),
             "/worker.js": (200, {"Content-Type": "text/javascript"}, worker),
@@ -309,7 +347,10 @@ class BrowserBuildTests(BrowserTestCase):
             setTimeout(function () { add("at twelve seconds"); }, 12000);
             """
         )
-        with RecordingServer({"/page": (200, HTML, page)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, page)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "out.md"
 
             result = self.build(f"{server.origin}/page", output)
@@ -346,7 +387,10 @@ class BrowserBuildTests(BrowserTestCase):
             setTimeout(function () { content.innerHTML += "<p>Added at four seconds</p>"; }, 4000);
             """
         )
-        with RecordingServer({"/page": (200, HTML, page)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, page)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "out.md"
 
             result = self.build(f"{server.origin}/page", output, "--wait-for", "p.ready")
@@ -366,7 +410,10 @@ class BrowserBuildTests(BrowserTestCase):
             }, 300);
             """
         )
-        with RecordingServer({"/page": (200, HTML, page)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, page)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "out.md"
 
             result = self.build(f"{server.origin}/page", output, "--wait-for", "p.film")
@@ -399,25 +446,41 @@ class BrowserBuildTests(BrowserTestCase):
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             # localhost is another site than 127.0.0.1, so the browser reads the new page in a new process.
             other = server.origin.replace("127.0.0.1", "localhost")
-            routes["/script"] = (200, HTML, script_page(f'setTimeout(function () {{ location.replace("{other}/final"); }}, 300);'))
+            routes["/script"] = (
+                200,
+                HTML,
+                script_page(
+                    f'setTimeout(function () {{ location.replace("{other}/final"); }}, 300);'
+                ),
+            )
             routes["/refresh"] = (
                 200,
                 HTML,
-                f'<html><head><meta http-equiv="refresh" content="0;url={other}/final"></head><body>x</body></html>'.encode(),
+                (
+                    f'<html><head><meta http-equiv="refresh" content="0;url={other}/final">'
+                    "</head><body>x</body></html>"
+                ).encode(),
             )
             # The new page's own timers run fast as well.
             routes["/final"] = (
                 200,
                 HTML,
-                script_page('setTimeout(function () { document.getElementById("content").innerHTML = "<p>Final text</p>"; }, 2000);'),
+                script_page(
+                    'setTimeout(function () { document.getElementById("content").innerHTML = '
+                    '"<p>Final text</p>"; }, 2000);'
+                ),
             )
             # On a fast machine the first page's budget can end after the new page has loaded, which the hook forces.
             late_end = self.startup_hook_environment(Path(temp_dir), LATE_BUDGET_END_HOOK)
-            for attempt, (path, environment) in enumerate((("/script", None), ("/refresh", None), ("/script", late_end))):
+            for attempt, (path, environment) in enumerate(
+                (("/script", None), ("/refresh", None), ("/script", late_end))
+            ):
                 with self.subTest(path=path, late_end=environment is not None):
                     output = Path(temp_dir) / f"{path.strip('/')}-{attempt}.md"
 
-                    result = self.build(f"{server.origin}{path}", output, extra_environment=environment)
+                    result = self.build(
+                        f"{server.origin}{path}", output, extra_environment=environment
+                    )
 
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     markdown = output.read_text(encoding="utf-8")
@@ -427,20 +490,36 @@ class BrowserBuildTests(BrowserTestCase):
     def test_wait_for_gives_the_same_result_whichever_way_the_command_line_is_read(self) -> None:
         # build binds a plain command line itself, and leaves --name=value to cyclopts.
         page = script_page(
-            """setTimeout(function () { document.body.insertAdjacentHTML("beforeend", "<p class='built'>Built</p>"); }, 300);"""
+            "setTimeout(function () { "
+            """document.body.insertAdjacentHTML("beforeend", "<p class='built'>Built</p>"); """
+            "}, 300);"
         )
-        with RecordingServer({"/page": (200, HTML, page)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, page)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             separate = Path(temp_dir) / "separate.md"
             joined = Path(temp_dir) / "joined.md"
             url = f"{server.origin}/page"
 
-            plain = self.run_site2md("build", url, "--browser", "--wait-for", "p.built", "--output", separate, "--no-progress")
+            plain = self.run_site2md(
+                "build",
+                url,
+                "--browser",
+                "--wait-for",
+                "p.built",
+                "--output",
+                separate,
+                "--no-progress",
+            )
             through_cyclopts = self.run_site2md(
                 "build", url, "--browser", "--wait-for=p.built", "--output", joined, "--no-progress"
             )
 
             self.assertEqual(plain.returncode, 0, plain.stdout + plain.stderr)
-            self.assertEqual(through_cyclopts.returncode, 0, through_cyclopts.stdout + through_cyclopts.stderr)
+            self.assertEqual(
+                through_cyclopts.returncode, 0, through_cyclopts.stdout + through_cyclopts.stderr
+            )
             self.assertEqual(separate.read_bytes(), joined.read_bytes())
             self.assertIn("Built", separate.read_text(encoding="utf-8"))
 
@@ -461,13 +540,18 @@ class BrowserBuildTests(BrowserTestCase):
             self.assertIn(f"[Child]({server.origin}/final/child.html)", markdown)
 
     def test_a_fragment_stays_in_the_source(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "out.md"
 
             result = self.build(f"{server.origin}/page#2015", output)
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn(f"<!-- Source: {server.origin}/page#2015 -->", output.read_text(encoding="utf-8"))
+            self.assertIn(
+                f"<!-- Source: {server.origin}/page#2015 -->", output.read_text(encoding="utf-8")
+            )
 
     def test_a_page_in_another_encoding_comes_out_with_the_right_characters(self) -> None:
         pages: dict[str, Route] = {
@@ -481,13 +565,19 @@ class BrowserBuildTests(BrowserTestCase):
             "/meta": (
                 200,
                 {"Content-Type": "text/html"},
-                b'<html><head><meta charset="windows-1252"></head><body><main><p>caf\xe9 \x80</p></main></body></html>',
+                (
+                    b'<html><head><meta charset="windows-1252"></head>'
+                    b"<body><main><p>caf\xe9 \x80</p></main></body></html>"
+                ),
             ),
             # The header and the markup disagree, and the header wins.
             "/disagree": (
                 200,
                 {"Content-Type": "text/html; charset=utf-8"},
-                '<html><head><meta charset="windows-1252"></head><body><main><p>café €</p></main></body></html>'.encode(),
+                (
+                    '<html><head><meta charset="windows-1252"></head>'
+                    "<body><main><p>café €</p></main></body></html>"
+                ).encode(),
             ),
         }
         expected = {"/header": "café", "/meta": "café €", "/disagree": "café €"}
@@ -508,7 +598,10 @@ class BrowserBuildTests(BrowserTestCase):
             document.getElementById("content").innerHTML = "<p>after the dialog</p>";
             """
         )
-        with RecordingServer({"/page": (200, HTML, page)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, page)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "out.md"
 
             result = self.build(f"{server.origin}/page", output)
@@ -533,7 +626,10 @@ class BrowserBuildTests(BrowserTestCase):
             "/more.js": (
                 200,
                 {"Content-Type": "text/javascript"},
-                b'document.getElementById("content").insertAdjacentHTML("beforeend", "<p>from another script</p>");',
+                (
+                    b'document.getElementById("content").insertAdjacentHTML('
+                    b'"beforeend", "<p>from another script</p>");'
+                ),
             ),
         }
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
@@ -547,7 +643,10 @@ class BrowserBuildTests(BrowserTestCase):
 
     def test_keep_temp_keeps_the_page_as_the_browser_showed_it_and_never_the_profile(self) -> None:
         page = script_page('document.getElementById("content").innerHTML = "<p>Kept text</p>";')
-        with RecordingServer({"/page": (200, HTML, page)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, page)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             temp_root = Path(temp_dir)
             (temp_root / TEMP_FOLDER).mkdir()
 
@@ -570,17 +669,29 @@ class BrowserOptionRulesTests(InstalledCliTestCase):
     """The combinations that --browser doesn't allow fail before any request, and need no browser."""
 
     def test_browser_is_rejected_in_follow_and_site_mode(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "out.md"
             output.write_text("previous", encoding="utf-8")
             for mode in ("follow", "site"):
                 with self.subTest(mode=mode):
                     result = self.run_site2md(
-                        "build", f"{server.origin}/page", "--browser", "--mode", mode, "--output", output, "--no-progress"
+                        "build",
+                        f"{server.origin}/page",
+                        "--browser",
+                        "--mode",
+                        mode,
+                        "--output",
+                        output,
+                        "--no-progress",
                     )
 
                     self.assertEqual(result.returncode, 1)
-                    self.assertEqual(result.stdout.strip(), "Error: --browser can only be used with --mode page.")
+                    self.assertEqual(
+                        result.stdout.strip(), "Error: --browser can only be used with --mode page."
+                    )
                     self.assertEqual(output.read_text(encoding="utf-8"), "previous")
             self.assertEqual(server.requests, [])
 
@@ -594,22 +705,36 @@ class BrowserOptionRulesTests(InstalledCliTestCase):
             result = self.run_site2md("build", pages, "--browser", "--output", output)
 
             self.assertEqual(result.returncode, 1)
-            self.assertEqual(result.stdout.strip(), "Error: Remote build options require an HTTP(S) URL.")
+            self.assertEqual(
+                result.stdout.strip(), "Error: Remote build options require an HTTP(S) URL."
+            )
             self.assertFalse(output.exists())
 
     def test_wait_for_is_rejected_without_browser(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "out.md"
             output.write_text("previous", encoding="utf-8")
             for mode in ("page", "follow", "site"):
                 with self.subTest(mode=mode):
                     result = self.run_site2md(
-                        "build", f"{server.origin}/page", "--wait-for", "main", "--mode", mode, "--output", output,
+                        "build",
+                        f"{server.origin}/page",
+                        "--wait-for",
+                        "main",
+                        "--mode",
+                        mode,
+                        "--output",
+                        output,
                         "--no-progress",
                     )
 
                     self.assertEqual(result.returncode, 1)
-                    self.assertEqual(result.stdout.strip(), "Error: --wait-for can only be used with --browser.")
+                    self.assertEqual(
+                        result.stdout.strip(), "Error: --wait-for can only be used with --browser."
+                    )
                     self.assertEqual(output.read_text(encoding="utf-8"), "previous")
             self.assertEqual(server.requests, [])
 
@@ -623,7 +748,9 @@ class BrowserOptionRulesTests(InstalledCliTestCase):
             result = self.run_site2md("build", pages, "--wait-for", "main", "--output", output)
 
             self.assertEqual(result.returncode, 1)
-            self.assertEqual(result.stdout.strip(), "Error: Remote build options require an HTTP(S) URL.")
+            self.assertEqual(
+                result.stdout.strip(), "Error: Remote build options require an HTTP(S) URL."
+            )
             self.assertFalse(output.exists())
 
     def test_the_help_describes_the_option(self) -> None:
@@ -655,13 +782,23 @@ class BrowserBuildFailureTests(BrowserTestCase):
     """Each failure that a plain fetch reports is reported the same way, and leaves the output as it was."""
 
     def build_failing(
-        self, url: str, temp_root: Path, *options: object, extra_environment: dict[str, str] | None = None
+        self,
+        url: str,
+        temp_root: Path,
+        *options: object,
+        extra_environment: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         """Run build --browser over an existing output file and assert that it failed and left the file alone."""
         output = temp_root / "out.md"
         output.write_text("previous", encoding="utf-8")
         result = self.run_site2md(
-            "build", url, "--browser", "--output", output, "--no-progress", *options,
+            "build",
+            url,
+            "--browser",
+            "--output",
+            output,
+            "--no-progress",
+            *options,
             timeout=90,
             extra_environment=extra_environment,
         )
@@ -679,8 +816,12 @@ class BrowserBuildFailureTests(BrowserTestCase):
         expected = {
             "/missing": "Final response returned HTTP 404.",
             "/broken": "Final response returned HTTP 500.",
-            "/data": "Final response must be text/html or application/xhtml+xml (got application/json).",
-            "/untyped": "Final response must be text/html or application/xhtml+xml (got text/plain).",
+            "/data": (
+                "Final response must be text/html or application/xhtml+xml (got application/json)."
+            ),
+            "/untyped": (
+                "Final response must be text/html or application/xhtml+xml (got text/plain)."
+            ),
             "/empty": "Final HTML response body is empty.",
         }
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
@@ -688,22 +829,41 @@ class BrowserBuildFailureTests(BrowserTestCase):
                 with self.subTest(path=path):
                     result = self.build_failing(f"{server.origin}{path}", Path(temp_dir))
 
-                    self.assertEqual(result.stdout.strip(), f"Error fetching remote page: {message}")
+                    self.assertEqual(
+                        result.stdout.strip(), f"Error fetching remote page: {message}"
+                    )
 
-    def test_an_empty_page_is_reported_as_empty_and_not_waited_for_when_a_selector_is_given(self) -> None:
-        with RecordingServer({"/empty": (200, HTML, b"")}) as server, tempfile.TemporaryDirectory() as temp_dir:
-            result = self.build_failing(f"{server.origin}/empty", Path(temp_dir), "--wait-for", "main")
+    def test_an_empty_page_is_reported_as_empty_and_not_waited_for_when_a_selector_is_given(
+        self,
+    ) -> None:
+        with (
+            RecordingServer({"/empty": (200, HTML, b"")}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
+            result = self.build_failing(
+                f"{server.origin}/empty", Path(temp_dir), "--wait-for", "main"
+            )
 
             # A build that waited for the selector would end with the selector's line instead.
-            self.assertEqual(result.stdout.strip(), "Error fetching remote page: Final HTML response body is empty.")
+            self.assertEqual(
+                result.stdout.strip(),
+                "Error fetching remote page: Final HTML response body is empty.",
+            )
 
-    def test_a_content_length_that_is_not_a_number_fails_as_it_does_under_a_plain_fetch(self) -> None:
-        with RecordingServer({"/page": malformed_content_length(PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+    def test_a_content_length_that_is_not_a_number_fails_as_it_does_under_a_plain_fetch(
+        self,
+    ) -> None:
+        with (
+            RecordingServer({"/page": malformed_content_length(PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             expected = "Error fetching remote page: Response Content-Length is malformed."
             output = Path(temp_dir) / "plain.md"
             output.write_text("previous", encoding="utf-8")
             # The control: a build without the browser fails with this line.
-            plain = self.run_site2md("build", f"{server.origin}/page", "--output", output, "--no-progress")
+            plain = self.run_site2md(
+                "build", f"{server.origin}/page", "--output", output, "--no-progress"
+            )
             self.assertEqual(plain.stdout.strip(), expected)
 
             result = self.build_failing(f"{server.origin}/page", Path(temp_dir))
@@ -716,14 +876,19 @@ class BrowserBuildFailureTests(BrowserTestCase):
 
             self.assertEqual(
                 result.stdout.strip(),
-                "Error fetching remote page: Malformed or unavailable response: net::ERR_CONNECTION_REFUSED",
+                "Error fetching remote page: Malformed or unavailable response: "
+                "net::ERR_CONNECTION_REFUSED",
             )
 
     def test_a_navigation_that_the_pages_script_starts_and_that_fails_fails_the_build(self) -> None:
         page = script_page(
-            f'setTimeout(function () {{ location.replace("http://127.0.0.1:{unused_port()}/gone"); }}, 300);'
+            "setTimeout(function () { location.replace("
+            f'"http://127.0.0.1:{unused_port()}/gone"); }}, 300);'
         )
-        with RecordingServer({"/start": (200, HTML, page)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/start": (200, HTML, page)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             # With a selector, the build must not wait for it on the browser's error page.
             for options in ((), ("--wait-for", "p.never")):
                 with self.subTest(options=options):
@@ -731,13 +896,19 @@ class BrowserBuildFailureTests(BrowserTestCase):
 
                     self.assertEqual(
                         result.stdout.strip(),
-                        "Error fetching remote page: Malformed or unavailable response: net::ERR_CONNECTION_REFUSED",
+                        "Error fetching remote page: Malformed or unavailable response: "
+                        "net::ERR_CONNECTION_REFUSED",
                     )
 
-    def test_a_service_worker_that_still_asks_when_a_failed_build_closes_the_browser_has_the_user_agent(self) -> None:
+    def test_a_service_worker_that_still_asks_when_a_failed_build_closes_the_browser_has_the_user_agent(
+        self,
+    ) -> None:
         # A worker outlives its page, so it is still asking when the build ends and the browser is told to close.
         page = script_page('navigator.serviceWorker.register("/worker.js");')
-        worker = b'self.addEventListener("activate", function () { setInterval(function () { fetch("/tick"); }, 1); });'
+        worker = (
+            b'self.addEventListener("activate", function () {'
+            b' setInterval(function () { fetch("/tick"); }, 1); });'
+        )
         routes: dict[str, Route] = {
             "/worker.js": (200, {"Content-Type": "text/javascript"}, worker),
             "/tick": (200, {"Content-Type": "text/plain"}, b"ok"),
@@ -762,7 +933,9 @@ class BrowserBuildFailureTests(BrowserTestCase):
             result = self.build_failing(f"{server.origin}/page", Path(temp_dir))
 
             self.assertTrue(
-                result.stdout.startswith("Error fetching remote page: Malformed or unavailable response: net::ERR_"),
+                result.stdout.startswith(
+                    "Error fetching remote page: Malformed or unavailable response: net::ERR_"
+                ),
                 result.stdout,
             )
             self.assertGreaterEqual(server.requests.count("/tick"), 5)
@@ -784,33 +957,57 @@ class BrowserBuildFailureTests(BrowserTestCase):
             hook = self.startup_hook_environment(Path(temp_dir), RECORD_DEVTOOLS_HOOK)
 
             result = self.build_failing(
-                f"{server.origin}/page", Path(temp_dir), "--max-page-size-mib", "1", extra_environment=hook
+                f"{server.origin}/page",
+                Path(temp_dir),
+                "--max-page-size-mib",
+                "1",
+                extra_environment=hook,
             )
 
             self.assertEqual(
-                result.stdout.strip(), "Error fetching remote page: Response exceeded the 1 MiB limit while streaming."
+                result.stdout.strip(),
+                "Error fetching remote page: Response exceeded the 1 MiB limit while streaming.",
             )
-            said = (Path(temp_dir) / "startup-hook" / "devtools.log").read_text(encoding="utf-8").splitlines()
-            closing = ("sent Target.closeTarget", "read Target.detachedFromTarget", "sent Browser.close")
+            said = (
+                (Path(temp_dir) / "startup-hook" / "devtools.log")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            )
+            closing = (
+                "sent Target.closeTarget",
+                "read Target.detachedFromTarget",
+                "sent Browser.close",
+            )
             self.assertEqual([line for line in said if line in closing][-3:], list(closing))
             self.assert_every_request_has_the_site2md_user_agent(server)
 
     def test_a_page_sent_as_a_download_fails_and_no_file_is_written(self) -> None:
         name = "site2md-browser-test-download.html"
-        headers = {"Content-Type": "text/html", "Content-Disposition": f'attachment; filename="{name}"'}
-        with RecordingServer({"/page": (200, headers, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        headers = {
+            "Content-Type": "text/html",
+            "Content-Disposition": f'attachment; filename="{name}"',
+        }
+        with (
+            RecordingServer({"/page": (200, headers, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             temp_root = Path(temp_dir)
             # On Windows the folder for downloads is the user's, whatever the environment says.
-            downloads = Path.home() / "Downloads" if sys.platform == "win32" else temp_root / "Downloads"
+            downloads = (
+                Path.home() / "Downloads" if sys.platform == "win32" else temp_root / "Downloads"
+            )
             self.addCleanup((downloads / name).unlink, missing_ok=True)
             environment = self.startup_hook_environment(temp_root, DELAY_CLOSE_HOOK)
             environment["HOME"] = str(temp_root)
 
-            result = self.build_failing(f"{server.origin}/page", temp_root, extra_environment=environment)
+            result = self.build_failing(
+                f"{server.origin}/page", temp_root, extra_environment=environment
+            )
 
             self.assertEqual(
                 result.stdout.strip(),
-                "Error fetching remote page: Final response is a download, which the browser refuses, not a page.",
+                "Error fetching remote page: Final response is a download, "
+                "which the browser refuses, not a page.",
             )
             self.assertFalse((downloads / name).exists())
 
@@ -820,11 +1017,19 @@ class BrowserBuildFailureTests(BrowserTestCase):
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
-            handler.wfile.write(b"<html><body><p>" + b"x" * (2 * 1024 * 1024) + b"</p></body></html>")
+            handler.wfile.write(
+                b"<html><body><p>" + b"x" * (2 * 1024 * 1024) + b"</p></body></html>"
+            )
 
-        large_dom = script_page('document.getElementById("content").textContent = "x".repeat(2 * 1024 * 1024);')
+        large_dom = script_page(
+            'document.getElementById("content").textContent = "x".repeat(2 * 1024 * 1024);'
+        )
         routes: dict[str, Route] = {
-            "/declared": (200, HTML, b"<html><body><p>" + b"x" * (2 * 1024 * 1024) + b"</p></body></html>"),
+            "/declared": (
+                200,
+                HTML,
+                b"<html><body><p>" + b"x" * (2 * 1024 * 1024) + b"</p></body></html>",
+            ),
             "/streamed": stream,
             "/script": (200, HTML, large_dom),
         }
@@ -837,9 +1042,13 @@ class BrowserBuildFailureTests(BrowserTestCase):
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             for path, message in expected.items():
                 with self.subTest(path=path):
-                    result = self.build_failing(f"{server.origin}{path}", Path(temp_dir), "--max-page-size-mib", "1")
+                    result = self.build_failing(
+                        f"{server.origin}{path}", Path(temp_dir), "--max-page-size-mib", "1"
+                    )
 
-                    self.assertEqual(result.stdout.strip(), f"Error fetching remote page: {message}")
+                    self.assertEqual(
+                        result.stdout.strip(), f"Error fetching remote page: {message}"
+                    )
 
     def test_a_page_that_is_not_ready_in_time_fails_as_a_slow_response_does(self) -> None:
         never_answers = self.never_answers()
@@ -863,52 +1072,96 @@ class BrowserBuildFailureTests(BrowserTestCase):
                         "Error fetching remote page: Malformed or unavailable response: timed out",
                     )
 
-    def test_a_selector_that_never_matches_fails_at_the_timeout_and_names_the_selector(self) -> None:
+    def test_a_selector_that_never_matches_fails_at_the_timeout_and_names_the_selector(
+        self,
+    ) -> None:
         page = script_page('document.getElementById("content").innerHTML = "<p>Here</p>";')
-        with RecordingServer({"/page": (200, HTML, page)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, page)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             # The timeout runs from the start of the browser, so a slow start must leave time for the wait.
-            hook_environment = self.startup_hook_environment(Path(temp_dir), SLOW_START_HOOK + TWENTY_SECOND_TIMEOUT_HOOK)
+            hook_environment = self.startup_hook_environment(
+                Path(temp_dir), SLOW_START_HOOK + TWENTY_SECOND_TIMEOUT_HOOK
+            )
 
             result = self.build_failing(
-                f"{server.origin}/page", Path(temp_dir), "--wait-for", "li[data-never]", extra_environment=hook_environment
+                f"{server.origin}/page",
+                Path(temp_dir),
+                "--wait-for",
+                "li[data-never]",
+                extra_environment=hook_environment,
             )
 
             self.assertEqual(
                 result.stdout.strip(),
-                "Error fetching remote page: No element matched the --wait-for selector 'li[data-never]' within 20 seconds.",
+                "Error fetching remote page: No element matched the --wait-for selector "
+                "'li[data-never]' within 20 seconds.",
             )
 
     def test_an_invalid_selector_fails_before_any_request_to_the_site(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             # Brackets and backslashes must reach the line as they are written.
             for selector in ("li[", "!!!", "a >", "p[bold] >", r"a\:b >"):
                 with self.subTest(selector=selector):
-                    result = self.build_failing(f"{server.origin}/page", Path(temp_dir), "--wait-for", selector)
+                    result = self.build_failing(
+                        f"{server.origin}/page", Path(temp_dir), "--wait-for", selector
+                    )
 
-                    self.assertEqual(result.stdout.strip(), f"Error: Invalid wait-for selector: '{selector}'")
+                    self.assertEqual(
+                        result.stdout.strip(), f"Error: Invalid wait-for selector: '{selector}'"
+                    )
             self.assertEqual(server.requests, [])
 
-    def test_an_invalid_selector_is_kept_in_the_index_as_invalid_and_not_as_a_failed_fetch(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+    def test_an_invalid_selector_is_kept_in_the_index_as_invalid_and_not_as_a_failed_fetch(
+        self,
+    ) -> None:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             url = f"{server.origin}/page"
 
             result = self.build_failing(url, Path(temp_dir), "--wait-for", "li[", "--keep-temp")
 
-            self.assertEqual(result.stdout.splitlines()[0], "Error: Invalid wait-for selector: 'li['")
-            index = json.loads((self.retained_workspace(result.stdout) / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                result.stdout.splitlines()[0], "Error: Invalid wait-for selector: 'li['"
+            )
+            index = json.loads(
+                (self.retained_workspace(result.stdout) / "index.json").read_text(encoding="utf-8")
+            )
             self.assertEqual(
                 index["pages"],
-                [{"requested_url": url, "html": "page.html", "status": "invalid", "detail": "Invalid wait-for selector: 'li['"}],
+                [
+                    {
+                        "requested_url": url,
+                        "html": "page.html",
+                        "status": "invalid",
+                        "detail": "Invalid wait-for selector: 'li['",
+                    }
+                ],
             )
 
     def test_an_https_to_http_redirect_is_refused_before_the_http_request_leaves(self) -> None:
         with RecordingServer({"/late": (200, HTML, PLAIN_PAGE)}) as plain_server:
-            routes: dict[str, Route] = {"/start": (302, {"Location": f"{plain_server.origin}/late"}, b"")}
-            with RecordingServer(routes, certificate=CERTIFICATE) as secure_server, tempfile.TemporaryDirectory() as temp_dir:
-                hook_environment = self.startup_hook_environment(Path(temp_dir), ACCEPT_TEST_CERTIFICATE_HOOK)
+            routes: dict[str, Route] = {
+                "/start": (302, {"Location": f"{plain_server.origin}/late"}, b"")
+            }
+            with (
+                RecordingServer(routes, certificate=CERTIFICATE) as secure_server,
+                tempfile.TemporaryDirectory() as temp_dir,
+            ):
+                hook_environment = self.startup_hook_environment(
+                    Path(temp_dir), ACCEPT_TEST_CERTIFICATE_HOOK
+                )
 
                 result = self.build_failing(
-                    f"{secure_server.origin}/start", Path(temp_dir), extra_environment=hook_environment
+                    f"{secure_server.origin}/start",
+                    Path(temp_dir),
+                    extra_environment=hook_environment,
                 )
 
                 self.assertEqual(
@@ -918,56 +1171,86 @@ class BrowserBuildFailureTests(BrowserTestCase):
                 self.assertEqual(secure_server.requests, ["/start"])
                 self.assertEqual(plain_server.requests, [])
 
-    def test_an_https_to_http_move_that_the_page_makes_is_refused_before_the_http_request_leaves(self) -> None:
+    def test_an_https_to_http_move_that_the_page_makes_is_refused_before_the_http_request_leaves(
+        self,
+    ) -> None:
         with RecordingServer({"/late": (200, HTML, PLAIN_PAGE)}) as plain_server:
             routes: dict[str, Route] = {
                 "/script": (
                     200,
                     HTML,
-                    script_page(f'setTimeout(function () {{ location.href = "{plain_server.origin}/late"; }}, 300);'),
+                    script_page(
+                        "setTimeout(function () { location.href = "
+                        f'"{plain_server.origin}/late"; }}, 300);'
+                    ),
                 ),
                 "/refresh": (
                     200,
                     HTML,
-                    f'<html><head><meta http-equiv="refresh" content="0;url={plain_server.origin}/late"></head>'
+                    '<html><head><meta http-equiv="refresh" '
+                    f'content="0;url={plain_server.origin}/late"></head>'
                     "<body>x</body></html>".encode(),
                 ),
             }
-            with RecordingServer(routes, certificate=CERTIFICATE) as secure_server, tempfile.TemporaryDirectory() as temp_dir:
-                hook_environment = self.startup_hook_environment(Path(temp_dir), ACCEPT_TEST_CERTIFICATE_HOOK)
+            with (
+                RecordingServer(routes, certificate=CERTIFICATE) as secure_server,
+                tempfile.TemporaryDirectory() as temp_dir,
+            ):
+                hook_environment = self.startup_hook_environment(
+                    Path(temp_dir), ACCEPT_TEST_CERTIFICATE_HOOK
+                )
                 for path in ("/script", "/refresh"):
                     # With a selector, the build must not go on waiting for it either.
                     for options in ((), ("--wait-for", "p.never")):
                         with self.subTest(path=path, options=options):
                             result = self.build_failing(
-                                f"{secure_server.origin}{path}", Path(temp_dir), *options, extra_environment=hook_environment
+                                f"{secure_server.origin}{path}",
+                                Path(temp_dir),
+                                *options,
+                                extra_environment=hook_environment,
                             )
 
                             self.assertEqual(
                                 result.stdout.strip(),
-                                "Error fetching remote page: Refusing HTTPS-to-HTTP redirect downgrade.",
+                                "Error fetching remote page: Refusing HTTPS-to-HTTP "
+                                "redirect downgrade.",
                             )
                             self.assertEqual(plain_server.requests, [])
 
     def test_an_https_page_is_read_when_the_browser_accepts_the_certificate(self) -> None:
         # The control for the refusal above: it fails for the redirect, not for the certificate.
         routes: dict[str, Route] = {"/page": (200, HTML, PLAIN_PAGE)}
-        with RecordingServer(routes, certificate=CERTIFICATE) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer(routes, certificate=CERTIFICATE) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             temp_root = Path(temp_dir)
-            hook_environment = self.startup_hook_environment(temp_root, ACCEPT_TEST_CERTIFICATE_HOOK)
+            hook_environment = self.startup_hook_environment(
+                temp_root, ACCEPT_TEST_CERTIFICATE_HOOK
+            )
             output = temp_root / "out.md"
 
             result = self.run_site2md(
-                "build", f"{server.origin}/page", "--browser", "--output", output, "--no-progress",
+                "build",
+                f"{server.origin}/page",
+                "--browser",
+                "--output",
+                output,
+                "--no-progress",
                 timeout=90,
                 extra_environment=hook_environment,
             )
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn(f"<!-- Source: {server.origin}/page -->", output.read_text(encoding="utf-8"))
+            self.assertIn(
+                f"<!-- Source: {server.origin}/page -->", output.read_text(encoding="utf-8")
+            )
 
     def test_a_missing_browser_fails_with_one_line_that_names_the_variable(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             temp_root = Path(temp_dir)
 
             result = self.build_failing(
@@ -981,7 +1264,10 @@ class BrowserBuildFailureTests(BrowserTestCase):
             self.assertEqual(server.requests, [])
 
     def test_a_browser_that_does_not_start_fails_with_one_line_that_gives_its_reason(self) -> None:
-        with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             temp_root = Path(temp_dir)
             (temp_root / TEMP_FOLDER).mkdir()
 
@@ -989,12 +1275,17 @@ class BrowserBuildFailureTests(BrowserTestCase):
             result = self.build_failing(
                 f"{server.origin}/page",
                 temp_root,
-                extra_environment={**self.temp_environment(temp_root), "SITE2MD_BROWSER": sys.executable},
+                extra_environment={
+                    **self.temp_environment(temp_root),
+                    "SITE2MD_BROWSER": sys.executable,
+                },
             )
 
             self.assertEqual(len(result.stdout.strip().splitlines()), 1)
             self.assertTrue(
-                result.stdout.startswith("Error fetching remote page: The browser stopped before the page was read: "),
+                result.stdout.startswith(
+                    "Error fetching remote page: The browser stopped before the page was read: "
+                ),
                 result.stdout,
             )
             self.assertIn("--headless", result.stdout)
@@ -1016,7 +1307,12 @@ class BrowserCleanupTests(BrowserTestCase):
         output = root / "out.md"
         output.write_text("previous", encoding="utf-8")
         result = self.run_site2md(
-            "build", url, "--browser", "--output", output, "--no-progress",
+            "build",
+            url,
+            "--browser",
+            "--output",
+            output,
+            "--no-progress",
             timeout=90,
             extra_environment=environment,
         )
@@ -1038,22 +1334,33 @@ class BrowserCleanupTests(BrowserTestCase):
 
     def test_after_a_page_that_is_not_ready_in_time(self) -> None:
         with RecordingServer({"/slow": self.never_answers()}) as server:
-            result, root = self.run_in_clean_folder(f"{server.origin}/slow", hook=SHORT_TIMEOUT_HOOK)
+            result, root = self.run_in_clean_folder(
+                f"{server.origin}/slow", hook=SHORT_TIMEOUT_HOOK
+            )
 
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("timed out", result.stdout)
             self.assert_no_browser_left(root)
 
-    def test_a_browser_folder_that_cannot_be_removed_fails_the_build_with_one_line_that_names_it(self) -> None:
+    def test_a_browser_folder_that_cannot_be_removed_fails_the_build_with_one_line_that_names_it(
+        self,
+    ) -> None:
         with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server:
-            result, root = self.run_in_clean_folder(f"{server.origin}/page", hook=KEEP_BROWSER_FOLDER_HOOK)
+            result, root = self.run_in_clean_folder(
+                f"{server.origin}/page", hook=KEEP_BROWSER_FOLDER_HOOK
+            )
 
-            leftovers = [path for path in (root / TEMP_FOLDER).iterdir() if path.name.startswith("site2md_browser_")]
+            leftovers = [
+                path
+                for path in (root / TEMP_FOLDER).iterdir()
+                if path.name.startswith("site2md_browser_")
+            ]
             self.assertEqual(len(leftovers), 1, "the hook leaves the folder")
             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
             self.assertTrue(
                 result.stdout.startswith(
-                    f"Error cleaning remote workspace: Could not remove the browser's temporary folder '{leftovers[0]}': "
+                    "Error cleaning remote workspace: Could not remove the "
+                    f"browser's temporary folder '{leftovers[0]}': "
                 ),
                 result.stdout,
             )
@@ -1063,14 +1370,21 @@ class BrowserCleanupTests(BrowserTestCase):
 
     def test_a_failed_build_reports_its_own_failure_and_not_the_folder_that_stays(self) -> None:
         with RecordingServer({"/page": (404, HTML, PLAIN_PAGE)}) as server:
-            result, _ = self.run_in_clean_folder(f"{server.origin}/page", hook=KEEP_BROWSER_FOLDER_HOOK)
+            result, _ = self.run_in_clean_folder(
+                f"{server.origin}/page", hook=KEEP_BROWSER_FOLDER_HOOK
+            )
 
             self.assertEqual(result.returncode, 1)
-            self.assertEqual(result.stdout.strip(), "Error fetching remote page: Final response returned HTTP 404.")
+            self.assertEqual(
+                result.stdout.strip(),
+                "Error fetching remote page: Final response returned HTTP 404.",
+            )
 
     def test_after_an_interruption(self) -> None:
         with RecordingServer({"/page": (200, HTML, PLAIN_PAGE)}) as server:
-            result, root = self.run_in_clean_folder(f"{server.origin}/page", hook=INTERRUPT_AT_NAVIGATION_HOOK)
+            result, root = self.run_in_clean_folder(
+                f"{server.origin}/page", hook=INTERRUPT_AT_NAVIGATION_HOOK
+            )
 
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual((root / "out.md").read_text(encoding="utf-8"), "previous")

@@ -63,7 +63,8 @@ def run_hyperfine(
         raise HarnessError(f"cannot run hyperfine: {error}") from error
     if completed.returncode != 0:
         raise HarnessError(
-            f"hyperfine failed with exit status {completed.returncode}: the solution probably exited "
+            f"hyperfine failed with exit status {completed.returncode}: "
+            "the solution probably exited "
             "with an error, so it does not count as working"
         )
     return summarize_hyperfine(json.loads(export.read_text(encoding="utf-8")))

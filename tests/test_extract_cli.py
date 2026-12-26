@@ -95,12 +95,8 @@ class ExtractCliTests(unittest.TestCase):
             input_path = Path(temp_dir) / "countries.md"
             input_path.write_text(markdown, encoding="utf-8")
 
-            first = self.run_site2md(
-                "extract", "site2md.scrapethissite.countries", input_path
-            )
-            second = self.run_site2md(
-                "extract", "site2md.scrapethissite.countries", input_path
-            )
+            first = self.run_site2md("extract", "site2md.scrapethissite.countries", input_path)
+            second = self.run_site2md("extract", "site2md.scrapethissite.countries", input_path)
 
         self.assertEqual(first.returncode, 0, first.stderr.decode())
         self.assertEqual(first.stdout, second.stdout)
@@ -552,9 +548,7 @@ extraction.ExtractionResult.values_to_json = fail_serialization
             "-",
             input_bytes=b"# No fuzzy extractor selection\n",
         )
-        usage_error = self.run_site2md(
-            "extract", "site2md.scrapethissite.countries"
-        )
+        usage_error = self.run_site2md("extract", "site2md.scrapethissite.countries")
 
         self.assertEqual(partial_id.returncode, 1)
         self.assertEqual(partial_id.stdout, b"")

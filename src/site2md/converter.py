@@ -71,7 +71,9 @@ class _Converter(MarkdownConverter):
         key = id(list_tag)
         if key not in self._last_items_of_loose_lists:
             items = [c for c in list_tag.children if isinstance(c, Tag) and c.name == "li"]
-            is_loose = any(isinstance(c, Tag) and c.name == "p" for item in items for c in item.children)
+            is_loose = any(
+                isinstance(c, Tag) and c.name == "p" for item in items for c in item.children
+            )
             self._last_items_of_loose_lists[key] = items[-1] if is_loose else None
         return self._last_items_of_loose_lists[key]
 
@@ -114,9 +116,7 @@ class _Converter(MarkdownConverter):
 
 def _parse(markup: str | bytes, encoding: str | None = None) -> BeautifulSoup:
     """Parse HTML with the standard-library parser."""
-    return BeautifulSoup(
-        markup, "html.parser", from_encoding=encoding, element_classes={Tag: _Tag}
-    )
+    return BeautifulSoup(markup, "html.parser", from_encoding=encoding, element_classes={Tag: _Tag})
 
 
 def _resolve_reference(reference: str, base_url: str) -> str:

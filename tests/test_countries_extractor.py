@@ -67,9 +67,7 @@ class CountriesExtractorTests(unittest.TestCase):
         self.assertNotIn("Routine footer", covered)
 
     def test_unexpected_label_warns_without_changing_record(self) -> None:
-        payload = json.loads(
-            extract(self.fixture("unexpected-label.md"), EXTRACTOR_ID).to_json()
-        )
+        payload = json.loads(extract(self.fixture("unexpected-label.md"), EXTRACTOR_ID).to_json())
 
         self.assertEqual(
             payload["records"][0]["value"],

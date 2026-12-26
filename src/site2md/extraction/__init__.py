@@ -40,12 +40,8 @@ from site2md.extractors.v1 import (
 
 ENTRY_POINT_GROUP = "site2md.extractors.v1"
 MANIFEST_NAME = "provider-manifest-v1.json"
-SOURCE_MARKER = re.compile(
-    r"^[ \t]{0,3}<!-- Source: (?P<source>.+?) -->[ \t]*(?:\r\n|\r|\n)?$"
-)
-ENTITY_REFERENCE = re.compile(
-    r"&(?:#[xX][0-9A-Fa-f]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{1,31});"
-)
+SOURCE_MARKER = re.compile(r"^[ \t]{0,3}<!-- Source: (?P<source>.+?) -->[ \t]*(?:\r\n|\r|\n)?$")
+ENTITY_REFERENCE = re.compile(r"&(?:#[xX][0-9A-Fa-f]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{1,31});")
 LINE_ENDING = re.compile(r"\r\n?|\n")
 # What Marko reads differently from the document: each becomes one line feed or replacement character.
 NORMALIZED_CHARACTERS = re.compile(r"\r\n?|\f|\x00")
@@ -194,9 +190,7 @@ class ExtractionResult:
         return _dump_json([record["value"] for record in self.payload["records"]])
 
 
-def _selected_extractor(
-    extractor_id: str, *, entry_points_only: bool
-) -> _DiscoveredExtractor:
+def _selected_extractor(extractor_id: str, *, entry_points_only: bool) -> _DiscoveredExtractor:
     """Resolve one exact, statically valid, unambiguous Extractor."""
     if EXTRACTOR_ID.fullmatch(extractor_id) is None:
         raise ExtractionError(
@@ -233,9 +227,7 @@ def _selected_extractor(
     return selected
 
 
-def _discover_extractors(
-    *, entry_points_only: bool = False
-) -> tuple[_DiscoveredExtractor, ...]:
+def _discover_extractors(*, entry_points_only: bool = False) -> tuple[_DiscoveredExtractor, ...]:
     """Inspect installed distribution metadata without importing provider code.
 
     With ``entry_points_only``, a distribution that declares no Extractor entry point is
@@ -257,9 +249,7 @@ def _discover_extractors(
             continue
         try:
             manifest_files = tuple(
-                file
-                for file in provider.files or ()
-                if Path(str(file)).name == MANIFEST_NAME
+                file for file in provider.files or () if Path(str(file)).name == MANIFEST_NAME
             )
         except Exception as cause:
             manifest_files = ()
@@ -338,9 +328,10 @@ def _inspect_provider(
             if not isinstance(manifest, Mapping):
                 errors.append("provider manifest must be a JSON object")
             else:
-                if type(manifest.get("manifest_version")) is not int or manifest.get(
-                    "manifest_version"
-                ) != 1:
+                if (
+                    type(manifest.get("manifest_version")) is not int
+                    or manifest.get("manifest_version") != 1
+                ):
                     errors.append("provider manifest does not use manifest version 1")
                 raw_declarations = manifest.get("extractors")
                 if not isinstance(raw_declarations, list) or not raw_declarations:
@@ -372,25 +363,15 @@ def _inspect_provider(
     for extractor_id in ids:
         extractor_errors = list(errors)
         if EXTRACTOR_ID.fullmatch(extractor_id) is None:
-            extractor_errors.append(
-                "Extractor ID must be lowercase and provider-qualified"
-            )
+            extractor_errors.append("Extractor ID must be lowercase and provider-qualified")
         matching_declarations = [
-            declaration
-            for declaration in declarations
-            if declaration.get("id") == extractor_id
+            declaration for declaration in declarations if declaration.get("id") == extractor_id
         ]
         matching_entry_points = [
-            entry_point
-            for entry_point in entry_points
-            if entry_point.name == extractor_id
+            entry_point for entry_point in entry_points if entry_point.name == extractor_id
         ]
-        declaration = (
-            matching_declarations[0] if len(matching_declarations) == 1 else None
-        )
-        entry_point = (
-            matching_entry_points[0] if len(matching_entry_points) == 1 else None
-        )
+        declaration = matching_declarations[0] if len(matching_declarations) == 1 else None
+        entry_point = matching_entry_points[0] if len(matching_entry_points) == 1 else None
         failure_code = "site2md.extractor_unavailable"
         if declaration is not None:
             declaration_errors, unsupported = _declaration_errors(declaration)
@@ -398,12 +379,10 @@ def _inspect_provider(
             if unsupported and len(declaration_errors) == 1 and not errors:
                 failure_code = "site2md.extractor_unsupported"
         if entry_point is None:
-            extractor_errors.append(
-                "Extractor must have exactly one matching entry point"
-            )
+            extractor_errors.append("Extractor must have exactly one matching entry point")
 
-        implementation_version, schema_id, schema_version, schema = (
-            _declaration_information(declaration)
+        implementation_version, schema_id, schema_version, schema = _declaration_information(
+            declaration
         )
         status: Literal["available", "unavailable"] = (
             "unavailable" if extractor_errors else "available"
@@ -465,9 +444,7 @@ def _record_schema_errors(record_schema: Mapping[str, Any]) -> list[str]:
     if not isinstance(schema_id, str) or not _absolute_uri(schema_id):
         errors.append("record schema ID must be a stable absolute URI")
     schema_version = record_schema.get("version")
-    if not isinstance(schema_version, str) or SEMANTIC_VERSION.fullmatch(
-        schema_version
-    ) is None:
+    if not isinstance(schema_version, str) or SEMANTIC_VERSION.fullmatch(schema_version) is None:
         errors.append("record schema version must follow semantic versioning")
     schema = record_schema.get("schema")
     if not isinstance(schema, Mapping):
@@ -538,9 +515,12 @@ def _local_reference_exists(resource_root: Mapping[str, Any], reference: str) ->
             part = encoded_part.replace("~1", "/").replace("~0", "~")
             if isinstance(current, Mapping) and part in current:
                 current = current[part]
-            elif isinstance(current, Sequence) and not isinstance(
-                current, (str, bytes, bytearray)
-            ) and part.isdigit() and int(part) < len(current):
+            elif (
+                isinstance(current, Sequence)
+                and not isinstance(current, (str, bytes, bytearray))
+                and part.isdigit()
+                and int(part) < len(current)
+            ):
                 current = current[int(part)]
             else:
                 return False
@@ -561,8 +541,7 @@ def _contains_schema_anchor(
     if value.get("$anchor") == anchor or value.get("$dynamicAnchor") == anchor:
         return True
     return any(
-        _contains_schema_anchor(nested, anchor, resource_root)
-        for nested in _schema_children(value)
+        _contains_schema_anchor(nested, anchor, resource_root) for nested in _schema_children(value)
     )
 
 
@@ -574,9 +553,7 @@ def _schema_children(schema: Mapping[str, Any]) -> tuple[Any, ...]:
             children.append(schema[keyword])
     for keyword in SCHEMA_ARRAY_KEYWORDS:
         value = schema.get(keyword)
-        if isinstance(value, Sequence) and not isinstance(
-            value, (str, bytes, bytearray)
-        ):
+        if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
             children.extend(value)
     for keyword in SCHEMA_MAPPING_KEYWORDS:
         value = schema.get(keyword)
@@ -620,9 +597,7 @@ def _discovery_sort_key(extractor: _DiscoveredExtractor) -> tuple[str, str, str]
     )
 
 
-def _converted_document(
-    markdown: str, line_starts: Sequence[int]
-) -> ConvertedDocument:
+def _converted_document(markdown: str, line_starts: Sequence[int]) -> ConvertedDocument:
     """Translate Marko output into provider-facing site2md nodes."""
     normalized, original_offsets = _normalize_markdown(markdown)
     formulas = marko.MarkoExtension(parser_mixins=[_FormulaFirstParser], elements=[Formula])
@@ -680,9 +655,7 @@ def _source_marker(
     if type(marko_node).__name__ != "HTMLBlock":
         return None
     start, end = cast(PositionedMarkoNode, marko_node).source_span
-    match = SOURCE_MARKER.fullmatch(
-        markdown[original_offsets[start] : original_offsets[end]]
-    )
+    match = SOURCE_MARKER.fullmatch(markdown[original_offsets[start] : original_offsets[end]])
     return match.group("source") if match else None
 
 
@@ -733,9 +706,7 @@ def _owned_node(
     if isinstance(checked, bool):
         attributes["checked"] = checked
     if node_type in {"Link", "AutoLink", "Url", "Image"}:
-        attributes["destination"] = _decode_entities(
-            str(getattr(marko_node, "dest", ""))
-        )
+        attributes["destination"] = _decode_entities(str(getattr(marko_node, "dest", "")))
         title = getattr(marko_node, "title", None)
         if isinstance(title, str) and title:
             attributes["title"] = _decode_entities(title)
@@ -953,9 +924,7 @@ def _validate_json_value(
         finally:
             ancestors.remove(identity)
         return
-    if isinstance(value, Sequence) and not isinstance(
-        value, (str, bytes, bytearray)
-    ):
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         ancestors = set() if ancestors is None else ancestors
         identity = id(value)
         if identity in ancestors:
@@ -1055,12 +1024,8 @@ def _schema_validation_message(error: Any) -> str:
 def _freeze_json_value(value: Any) -> Any:
     """Return a deeply immutable JSON-compatible value."""
     if isinstance(value, Mapping):
-        return MappingProxyType(
-            {key: _freeze_json_value(nested) for key, nested in value.items()}
-        )
-    if isinstance(value, Sequence) and not isinstance(
-        value, (str, bytes, bytearray)
-    ):
+        return MappingProxyType({key: _freeze_json_value(nested) for key, nested in value.items()})
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         return tuple(_freeze_json_value(nested) for nested in value)
     return value
 
@@ -1069,21 +1034,22 @@ def _json_native(value: Any) -> Any:
     """Return mutable JSON-native containers while preserving insertion order."""
     if isinstance(value, Mapping):
         return {key: _json_native(nested) for key, nested in value.items()}
-    if isinstance(value, Sequence) and not isinstance(
-        value, (str, bytes, bytearray)
-    ):
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
         return [_json_native(nested) for nested in value]
     return value
 
 
 def _dump_json(value: object) -> str:
     """Serialize a value as indented UTF-8-ready JSON with a trailing newline."""
-    return json.dumps(
-        _json_native(value),
-        ensure_ascii=False,
-        indent=2,
-        allow_nan=False,
-    ) + "\n"
+    return (
+        json.dumps(
+            _json_native(value),
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+        + "\n"
+    )
 
 
 def _result_payload(
@@ -1126,29 +1092,21 @@ def _result_payload(
                 "severity": diagnostic.severity,
                 "code": diagnostic.code,
                 "message": diagnostic.message,
-                "provenance": [
-                    _span_payload(span, document) for span in diagnostic.provenance
-                ],
+                "provenance": [_span_payload(span, document) for span in diagnostic.provenance],
             }
             for diagnostic in diagnostics
         ],
     }
 
 
-def _provenance(
-    candidate: RecordCandidate, document: ConvertedDocument
-) -> Mapping[str, Any]:
+def _provenance(candidate: RecordCandidate, document: ConvertedDocument) -> Mapping[str, Any]:
     """Serialize ordered source spans with the first span as primary."""
     primary = dict(_span_payload(candidate.provenance[0], document))
-    primary["spans"] = [
-        _span_payload(span, document) for span in candidate.provenance
-    ]
+    primary["spans"] = [_span_payload(span, document) for span in candidate.provenance]
     return primary
 
 
-def _span_payload(
-    span: SourceSpan, document: ConvertedDocument
-) -> Mapping[str, Any]:
+def _span_payload(span: SourceSpan, document: ConvertedDocument) -> Mapping[str, Any]:
     """Serialize one source span with its source attribution."""
     section = document.sections[span.source_section]
     return {
@@ -1203,9 +1161,7 @@ def extract(
             f"Extractor factory {extractor_id} failed: {cause}",
         ) from cause
     if not callable(getattr(extractor, "extract", None)):
-        interface_cause = TypeError(
-            "Extractor factory result has no callable extract method"
-        )
+        interface_cause = TypeError("Extractor factory result has no callable extract method")
         raise ExtractionError(
             "site2md.extractor_interface_invalid",
             f"Extractor factory {extractor_id} returned an incompatible object",

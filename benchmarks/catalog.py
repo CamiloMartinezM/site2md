@@ -131,7 +131,9 @@ def _solution(value: JsonValue, directory: Path, where: str) -> Solution:
             raise ValueError(f"{where}: file '{name}' does not exist in {directory.name}")
     output_file = data.get("output_file")
     return Solution(
-        steps, files, None if output_file is None else expect_string(output_file, f"{where}.output_file")
+        steps,
+        files,
+        None if output_file is None else expect_string(output_file, f"{where}.output_file"),
     )
 
 
@@ -150,7 +152,9 @@ def _count_file(path: Path, format_python: PythonFormatter) -> LineCount:
     """Count one file by the rules for its type, naming the file when it can't be counted."""
     kind = _SUFFIX_KINDS.get(path.suffix)
     if kind is None:
-        raise HarnessError(f"{path.name}: there are no line-counting rules for '{path.suffix}' files")
+        raise HarnessError(
+            f"{path.name}: there are no line-counting rules for '{path.suffix}' files"
+        )
     try:
         return count_lines(path.read_text(encoding="utf-8"), kind, format_python=format_python)
     except ValueError as error:
@@ -183,7 +187,11 @@ def _read_tool(directory: Path) -> Tool:
             requirement.format(version=version)
             for requirement in _strings(data["requirements"], f"{where}.requirements")
         ),
-        tasks={task: _solution(data[task], directory, f"{where}.{task}") for task in TASKS if task in data},
+        tasks={
+            task: _solution(data[task], directory, f"{where}.{task}")
+            for task in TASKS
+            if task in data
+        },
         install=_commands(data.get("install", []), f"{where}.install"),
         setup=_commands(data.get("setup", []), f"{where}.setup"),
         path=_strings(data.get("path", []), f"{where}.path"),
@@ -197,7 +205,9 @@ def _read_tool(directory: Path) -> Tool:
         ),
         footnotes=tuple(
             _footnote(raw, f"{where}.footnotes[{index}]")
-            for index, raw in enumerate(expect_list(data.get("footnotes", []), f"{where}.footnotes"))
+            for index, raw in enumerate(
+                expect_list(data.get("footnotes", []), f"{where}.footnotes")
+            )
         ),
         in_chart=expect_boolean(data.get("in_chart", True), f"{where}.in_chart"),
     )
@@ -223,7 +233,9 @@ def count_solution(tool: Tool, task: TaskName, *, format_python: PythonFormatter
     """Count a solution: one line per command, plus the lines of every file it needs."""
     solution = tool.tasks[task]
     parts = [
-        LineCount(1, ()) if step.file is None else _count_file(tool.directory / step.file, format_python)
+        LineCount(1, ())
+        if step.file is None
+        else _count_file(tool.directory / step.file, format_python)
         for step in solution.steps
     ]
     parts.extend(_count_file(tool.directory / name, format_python) for name in solution.files)

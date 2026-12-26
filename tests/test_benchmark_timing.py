@@ -10,7 +10,9 @@ from benchmarks._types import JsonValue
 from benchmarks.errors import HarnessError
 from benchmarks.timing import summarize_hyperfine
 
-PRIVATE_COMMAND = r"C:\Users\someone\work\.cache\venv\Scripts\site2md.exe build http://127.0.0.1:51234/"
+PRIVATE_COMMAND = (
+    r"C:\Users\someone\work\.cache\venv\Scripts\site2md.exe build http://127.0.0.1:51234/"
+)
 
 
 class SummarizeHyperfineTests(unittest.TestCase):
@@ -39,7 +41,9 @@ class SummarizeHyperfineTests(unittest.TestCase):
             self.assertNotIn(private, recorded)
 
     def test_a_failed_run_is_rejected(self) -> None:
-        results: list[JsonValue] = [{"measurements": [_measurement(0.5), _measurement(0.5, exit_code=1)], "summary": {}}]
+        results: list[JsonValue] = [
+            {"measurements": [_measurement(0.5), _measurement(0.5, exit_code=1)], "summary": {}}
+        ]
         with self.assertRaisesRegex(HarnessError, "exit"):
             summarize_hyperfine(_export(results=results))
 
@@ -77,7 +81,15 @@ def _export(
                 "min": 0.5,
                 "max": 0.75,
             },
-            "time_cpu": {"unit": "second", "count": 3, "mean": 9.0, "stddev": 9.0, "median": 9.0, "min": 9.0, "max": 9.0},
+            "time_cpu": {
+                "unit": "second",
+                "count": 3,
+                "mean": 9.0,
+                "stddev": 9.0,
+                "median": 9.0,
+                "min": 9.0,
+                "max": 9.0,
+            },
         },
     }
     export: dict[str, JsonValue] = {

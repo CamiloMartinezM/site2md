@@ -180,9 +180,7 @@ class CommandStartupTests(InstalledCliTestCase):
         self.assertFalse(self.is_loaded(modules, "rich"))
 
     def test_build_with_a_message_to_wrap_loads_rich(self) -> None:
-        modules = self.modules_loaded_by_local_build(
-            "--no-progress", environment={"COLUMNS": "20"}
-        )
+        modules = self.modules_loaded_by_local_build("--no-progress", environment={"COLUMNS": "20"})
 
         self.assertTrue(self.is_loaded(modules, "rich"))
 

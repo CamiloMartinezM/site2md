@@ -23,9 +23,7 @@ def _extract_failure(message: str) -> NoReturn:
 
 def extract(
     extractor_id: str,
-    input_source: Annotated[
-        str, cyclopts.Parameter(allow_leading_hyphen=True)
-    ],
+    input_source: Annotated[str, cyclopts.Parameter(allow_leading_hyphen=True)],
     *,
     output: Path | None = None,
     entry_points_only: bool = False,

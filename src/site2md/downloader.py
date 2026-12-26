@@ -175,9 +175,7 @@ class ResponseAccounting:
         else:
             page_size_mib = self.page_max_bytes // BYTES_PER_MIB
             if declared_size is None:
-                message = (
-                    f"Response exceeded the {page_size_mib} MiB limit while streaming."
-                )
+                message = f"Response exceeded the {page_size_mib} MiB limit while streaming."
             else:
                 message = (
                     f"Response declares {declared_size} bytes, exceeding the "
@@ -304,9 +302,7 @@ def _fetch_page(
             if request_policy is not None:
                 request_policy.finish_request()
         with opened as response:
-            check_final_response(
-                getattr(response, "status", response.getcode()), response.headers
-            )
+            check_final_response(getattr(response, "status", response.getcode()), response.headers)
 
             with content_path.open("wb") as output:
                 content = accounting.read(
@@ -334,9 +330,7 @@ def _fetch_page(
             bytes_received=accounting.bytes_received,
         ) from error
     except Exception as error:
-        raise unavailable_response(
-            error, bytes_received=accounting.bytes_received
-        ) from error
+        raise unavailable_response(error, bytes_received=accounting.bytes_received) from error
 
 
 def _request_delay(policy: urllib.robotparser.RobotFileParser) -> float:
@@ -363,8 +357,7 @@ def check_final_response(status: int, headers: HTTPMessage | Message[str, str]) 
     content_type = headers.get_content_type().lower()
     if content_type not in ALLOWED_MEDIA_TYPES:
         raise RemoteFetchError(
-            "Final response must be text/html or application/xhtml+xml "
-            f"(got {content_type})."
+            f"Final response must be text/html or application/xhtml+xml (got {content_type})."
         )
 
 
@@ -438,35 +431,26 @@ def fetch_robots_policy(
 ) -> tuple[urllib.robotparser.RobotFileParser | None, str | None]:
     """Fetch one robots policy within a shared redirect-chain body budget."""
     parsed = urllib.parse.urlsplit(entry_url)
-    robots_url = urllib.parse.urlunsplit(
-        (parsed.scheme, parsed.netloc, "/robots.txt", "", "")
-    )
+    robots_url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
     accounting = ResponseAccounting(ROBOTS_MAX_BYTES, ROBOTS_MAX_BYTES)
-    opener = urllib.request.build_opener(
-        _RobotsRedirectHandler(accounting), _SharedHTTPSHandler()
-    )
+    opener = urllib.request.build_opener(_RobotsRedirectHandler(accounting), _SharedHTTPSHandler())
     request = urllib.request.Request(robots_url, headers={"User-Agent": USER_AGENT})
     try:
         with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             body = accounting.read(response, response.headers)
     except RemoteFetchError as error:
         if error.reached_limit is not None:
-            return None, (
-                "Robots policy exceeded the 512 KiB limit; child traversal stopped."
-            )
+            return None, ("Robots policy exceeded the 512 KiB limit; child traversal stopped.")
         return None, f"Robots policy was unavailable ({error}); child traversal stopped."
     except urllib.error.HTTPError as error:
         if 400 <= error.code < 500:
             body = b""
         else:
             return None, (
-                f"Robots policy was unavailable (HTTP {error.code}); "
-                "child traversal stopped."
+                f"Robots policy was unavailable (HTTP {error.code}); child traversal stopped."
             )
     except Exception as error:
-        return None, (
-            f"Robots policy was unavailable ({error}); child traversal stopped."
-        )
+        return None, (f"Robots policy was unavailable ({error}); child traversal stopped.")
 
     policy = urllib.robotparser.RobotFileParser(robots_url)
     policy.parse(body.decode("utf-8", errors="replace").splitlines())

@@ -56,9 +56,10 @@ class FollowModeCliTests(InstalledCliTestCase):
                 f"<!-- Source: {server.origin}/second -->",
                 f"<!-- Source: {server.origin}/first -->",
             ]
-            self.assertEqual([markdown.index(source) for source in sources], sorted(
-                markdown.index(source) for source in sources
-            ))
+            self.assertEqual(
+                [markdown.index(source) for source in sources],
+                sorted(markdown.index(source) for source in sources),
+            )
             self.assertIn("Fetched 3; skipped 0; failed 0.", result.stdout)
 
     def test_follow_selector_union_uses_original_entry_html_and_base_url(self) -> None:
@@ -223,7 +224,9 @@ class FollowModeCliTests(InstalledCliTestCase):
             self.assertIn("Fetched 1; skipped 1; failed 0.", result.stdout)
 
     def test_discarded_partial_bytes_still_consume_the_aggregate_budget(self) -> None:
-        entry = b'<html><body><a href="/per-page">Large</a><a href="/aggregate">Next</a></body></html>'
+        entry = (
+            b'<html><body><a href="/per-page">Large</a><a href="/aggregate">Next</a></body></html>'
+        )
 
         def stream_over_page_limit(handler: BaseHTTPRequestHandler) -> None:
             handler.send_response(200)
@@ -647,17 +650,21 @@ Request-rate: 2/3
             ),
         }
         for name, robots_response in cases.items():
-            with self.subTest(name=name), RecordingServer(
-                {
-                    "/entry": (200, {"Content-Type": "text/html"}, entry),
-                    "/robots.txt": robots_response,
-                    "/child": (
-                        200,
-                        {"Content-Type": "text/html"},
-                        b"<html><body>child</body></html>",
-                    ),
-                }
-            ) as server, tempfile.TemporaryDirectory() as temp_dir:
+            with (
+                self.subTest(name=name),
+                RecordingServer(
+                    {
+                        "/entry": (200, {"Content-Type": "text/html"}, entry),
+                        "/robots.txt": robots_response,
+                        "/child": (
+                            200,
+                            {"Content-Type": "text/html"},
+                            b"<html><body>child</body></html>",
+                        ),
+                    }
+                ) as server,
+                tempfile.TemporaryDirectory() as temp_dir,
+            ):
                 output = Path(temp_dir) / "robots.md"
 
                 result = self.run_site2md(
@@ -759,9 +766,10 @@ Request-rate: 2/3
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-        with RecordingServer(
-            {"/entry": stream_entry}
-        ) as server, tempfile.TemporaryDirectory() as temp_dir:
+        with (
+            RecordingServer({"/entry": stream_entry}) as server,
+            tempfile.TemporaryDirectory() as temp_dir,
+        ):
             output = Path(temp_dir) / "entry-failure.md"
             output.write_text("previous", encoding="utf-8")
 
@@ -1020,7 +1028,9 @@ remote_build.convert_remote_page_to_markdown = convert
             )
 
             self.assertEqual(build_result.returncode, 0, build_result.stdout + build_result.stderr)
-            self.assertEqual(extract_result.returncode, 0, extract_result.stdout + extract_result.stderr)
+            self.assertEqual(
+                extract_result.returncode, 0, extract_result.stdout + extract_result.stderr
+            )
             payload = json.loads(extract_result.stdout)
             self.assertEqual(
                 [record["value"]["name"] for record in payload["records"]],

@@ -36,7 +36,11 @@ class CrawlSite:
 def _decoy_country(template: str, number: int) -> str:
     """Copy a country block, giving it values that no real country has."""
     country = _COUNTRY_NAME.sub(rf"\g<1>Decoy Country {number}\g<2>", template)
-    values = {"capital": f"Decoy City {number}", "population": str(1000 + number), "area": f"{number}.0"}
+    values = {
+        "capital": f"Decoy City {number}",
+        "population": str(1000 + number),
+        "area": f"{number}.0",
+    }
     for field, value in values.items():
         country = re.sub(rf'(class="country-{field}">).*?(</span>)', rf"\g<1>{value}\g<2>", country)
     return country
@@ -69,7 +73,9 @@ def build_site(page_html: str) -> CrawlSite:
     expected = (START_PATH, *level_1, *level_2)
     # Four children per page below the entry page, and a decoy below each of the first level-2 pages.
     children = {START_PATH: level_1}
-    children.update({path: level_2[index * 4 : index * 4 + 4] for index, path in enumerate(level_1)})
+    children.update(
+        {path: level_2[index * 4 : index * 4 + 4] for index, path in enumerate(level_1)}
+    )
     children.update({path: [decoys[index]] for index, path in enumerate(level_2[:DECOY_PAGES])})
     pages = {
         path: _page(
@@ -82,7 +88,9 @@ def build_site(page_html: str) -> CrawlSite:
     }
     for index, path in enumerate(decoys):
         numbers = range(index * DECOYS_PER_PAGE + 1, (index + 1) * DECOYS_PER_PAGE + 1)
-        pages[path] = _page(head, tail, [_decoy_country(countries[0], number) for number in numbers], [START_PATH])
+        pages[path] = _page(
+            head, tail, [_decoy_country(countries[0], number) for number in numbers], [START_PATH]
+        )
     return CrawlSite(pages, expected, decoys)
 
 

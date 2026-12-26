@@ -13,7 +13,9 @@ class RenderFilesTests(unittest.TestCase):
 
     def test_render_writes_the_documents_and_both_charts(self) -> None:
         names = {path.name for path in render_files()}
-        self.assertEqual(names, {"BENCHMARKS.md", "README.md", "benchmark-light.svg", "benchmark-dark.svg"})
+        self.assertEqual(
+            names, {"BENCHMARKS.md", "README.md", "benchmark-light.svg", "benchmark-dark.svg"}
+        )
 
     def test_both_charts_are_well_formed_svg(self) -> None:
         charts = {path: text for path, text in render_files().items() if path.suffix == ".svg"}

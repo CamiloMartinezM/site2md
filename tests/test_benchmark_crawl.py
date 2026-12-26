@@ -37,7 +37,9 @@ class BuildSiteTests(unittest.TestCase):
     def test_the_entry_page_is_the_first_expected_page(self) -> None:
         self.assertEqual(self.site.expected[0], START_PATH)
 
-    def test_every_expected_page_is_within_depth_two_and_every_decoy_is_one_level_deeper(self) -> None:
+    def test_every_expected_page_is_within_depth_two_and_every_decoy_is_one_level_deeper(
+        self,
+    ) -> None:
         depths = _depths(self.site)
         self.assertEqual(set(depths), set(self.site.pages))
         self.assertEqual({depths[path] for path in self.site.expected}, {0, 1, 2})
@@ -58,8 +60,12 @@ class BuildSiteTests(unittest.TestCase):
         self.assertEqual(len(set(parents)), DECOY_PAGES)
 
     def test_the_expected_pages_together_hold_every_country_exactly_once(self) -> None:
-        held = [name for path in self.site.expected for name in NAME.findall(_html(self.site, path))]
-        self.assertEqual(sorted(held), sorted(f"Country {number}" for number in range(1, COUNTRY_COUNT + 1)))
+        held = [
+            name for path in self.site.expected for name in NAME.findall(_html(self.site, path))
+        ]
+        self.assertEqual(
+            sorted(held), sorted(f"Country {number}" for number in range(1, COUNTRY_COUNT + 1))
+        )
 
     def test_every_expected_page_holds_some_countries(self) -> None:
         for path in self.site.expected:
@@ -157,7 +163,14 @@ class ShortestGapTests(unittest.TestCase):
         self.assertAlmostEqual(shortest_gap(log) or 0.0, 1.3)
 
     def test_robots_txt_requests_are_not_child_pages(self) -> None:
-        log = [(0.0, "/robots.txt"), (0.1, "/"), (0.2, "/robots.txt"), (2.0, "/a"), (2.05, "/robots.txt"), (4.0, "/b")]
+        log = [
+            (0.0, "/robots.txt"),
+            (0.1, "/"),
+            (0.2, "/robots.txt"),
+            (2.0, "/a"),
+            (2.05, "/robots.txt"),
+            (4.0, "/b"),
+        ]
         self.assertEqual(shortest_gap(log), 2.0)
 
     def test_a_repeated_fetch_is_a_child_request(self) -> None:

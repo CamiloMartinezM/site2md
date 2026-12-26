@@ -25,11 +25,7 @@ class InstallerTests(unittest.TestCase):
             shims = {
                 "python3": "#!/bin/sh\nprintf 'Python 3.9.0\\n'\n",
                 "pip3": "#!/bin/sh\nexit 0\n",
-                "wget": (
-                    "#!/bin/sh\n"
-                    ': > "$WGET_SENTINEL"\n'
-                    "printf 'GNU Wget 1.0\\n'\n"
-                ),
+                "wget": ("#!/bin/sh\n: > \"$WGET_SENTINEL\"\nprintf 'GNU Wget 1.0\\n'\n"),
             }
             for name, contents in shims.items():
                 shim = shim_dir / name

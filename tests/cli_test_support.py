@@ -105,7 +105,9 @@ class _TlsServer(ThreadingHTTPServer):
     def get_request(self) -> tuple[socket.socket, tuple[str, int]]:
         connection, address = super().get_request()
         # A browser opens connections that it never uses, and a handshake here would wait for each.
-        return self.context.wrap_socket(connection, server_side=True, do_handshake_on_connect=False), address
+        return self.context.wrap_socket(
+            connection, server_side=True, do_handshake_on_connect=False
+        ), address
 
     def handle_error(self, request: object, client_address: object) -> None:
         # The browser drops the connections that it opened ahead and the handshakes that it refused.
@@ -275,9 +277,7 @@ class InstalledCliTestCase(unittest.TestCase):
         hook_dir.mkdir()
         (hook_dir / "sitecustomize.py").write_text(source, encoding="utf-8")
         python_path = os.environ.get("PYTHONPATH")
-        hook_path = (
-            f"{hook_dir}{os.pathsep}{python_path}" if python_path else str(hook_dir)
-        )
+        hook_path = f"{hook_dir}{os.pathsep}{python_path}" if python_path else str(hook_dir)
         return {"PYTHONPATH": hook_path}
 
 
