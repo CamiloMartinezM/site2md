@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 import tarfile
+import tempfile
 import zipfile
 from collections.abc import Sequence
 from importlib import metadata
@@ -33,14 +34,17 @@ def archive_executable(folder: Path, destination: Path, *, version: str, platfor
     name = f"site2md-{version}-{platform}-{ARCHITECTURE}"
     destination.mkdir(parents=True, exist_ok=True)
     archive = destination / f"{name}.{extension}"
-    if extension == "zip":
-        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
-            zip_file.write(folder, name)
-            for path in sorted(folder.rglob("*")):
-                zip_file.write(path, f"{name}/{path.relative_to(folder).as_posix()}")
-    else:
-        with tarfile.open(archive, "w:gz") as tar_file:
-            tar_file.add(folder, arcname=name, filter=_without_owner)
+    with tempfile.TemporaryDirectory(dir=destination) as staging:
+        temporary = Path(staging) / archive.name
+        if extension == "zip":
+            with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as zip_file:
+                zip_file.write(folder, name)
+                for path in sorted(folder.rglob("*")):
+                    zip_file.write(path, f"{name}/{path.relative_to(folder).as_posix()}")
+        else:
+            with tarfile.open(temporary, "w:gz") as tar_file:
+                tar_file.add(folder, arcname=name, filter=_without_owner)
+        temporary.replace(archive)
     return archive
 
 

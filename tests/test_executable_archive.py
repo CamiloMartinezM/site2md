@@ -97,6 +97,21 @@ class ArchiveExecutableTests(unittest.TestCase):
 
         self.assertFalse(self.destination.exists())
 
+    def test_a_failed_rebuild_preserves_the_last_complete_download(self) -> None:
+        folder = self.root / "dist" / "site2md"
+        _write_onedir_folder(folder, "site2md")
+        for platform in ("linux", "windows"):
+            with self.subTest(platform=platform):
+                archive = archive_executable(
+                    folder, self.destination, version="0.5.0", platform=platform
+                )
+                original = archive.read_bytes()
+                with self.assertRaises(FileNotFoundError):
+                    archive_executable(
+                        self.root / "missing", self.destination, version="0.5.0", platform=platform
+                    )
+                self.assertEqual(archive.read_bytes(), original)
+
 
 class ArchiveCommandTests(unittest.TestCase):
     """Run the script's command line on a stand-in onedir folder."""
