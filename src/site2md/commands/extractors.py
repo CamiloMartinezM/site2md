@@ -6,8 +6,6 @@ from rich.console import Console
 
 from site2md.extraction import list_extractors
 
-console = Console()
-
 
 def extractors() -> None:
     """List installed Extractors using static provider metadata."""
@@ -47,4 +45,4 @@ def extractors() -> None:
     lines.extend(
         "  ".join(value.ljust(widths[index]) for index, value in enumerate(row)) for row in rows
     )
-    console.print("\n".join(lines), markup=False, soft_wrap=True)
+    Console().print("\n".join(lines), markup=False, soft_wrap=True)

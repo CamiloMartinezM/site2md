@@ -7,7 +7,7 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
@@ -65,7 +65,7 @@ class _BuildConsole:
                 return
         self.rich.print(self._rich_message(template, texts), soft_wrap=soft_wrap)
 
-    def _rich_message(self, template: str, texts: list[str]) -> Text:
+    def _rich_message(self, template: str, texts: Sequence[str]) -> Text:
         """Return the message with its markup read and its values put in after, so that Rich never reads them."""
         message = self.rich.render_str(
             _fill(template, [_PLACEHOLDER * len(text) for text in texts]),
@@ -98,7 +98,7 @@ def _is_terminal(stream: TextIO) -> bool:
     return True
 
 
-def _fill(template: str, fields: list[str]) -> str:
+def _fill(template: str, fields: Sequence[str]) -> str:
     """Return the template with each {} replaced by the next field."""
     pieces = template.split("{}")
     return pieces[0] + "".join(
@@ -106,7 +106,7 @@ def _fill(template: str, fields: list[str]) -> str:
     )
 
 
-def _plain_line(template: str, texts: list[str], *, soft_wrap: bool) -> str | None:
+def _plain_line(template: str, texts: Sequence[str], *, soft_wrap: bool) -> str | None:
     """Return the line that Rich prints for a message away from a terminal, or None if only Rich can tell."""
     tags = _STYLE_TAGS.findall(template)
     stripped = _STYLE_TAGS.sub("", template)
@@ -114,7 +114,10 @@ def _plain_line(template: str, texts: list[str], *, soft_wrap: bool) -> str | No
     if (
         "[" in stripped  # a style that _STYLE_TAGS lacks
         or len(tags) % 2
-        or any(closing != f"[/{opening[1:]}" for opening, closing in zip(tags[::2], tags[1::2]))
+        or any(
+            closing != f"[/{opening[1:]}"
+            for opening, closing in zip(tags[::2], tags[1::2], strict=True)
+        )
         or not (line.isascii() and line.isprintable())  # wide and control characters
     ):
         return None

@@ -21,9 +21,8 @@ def find_html_files(root_dir: Path) -> list[Path]:
     """
     html_files = []
 
-    # helper for sorting
-    def sort_key(p: Path):
-        return p.name.lower()
+    def sort_key(path: Path) -> str:
+        return path.name.lower()
 
     # 1. Root index.html
     index_file = root_dir / "index.html"

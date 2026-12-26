@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -157,7 +157,7 @@ def _traverse_children(
     if request.mode == "follow":
         targets = _select_follow_targets(entry_page, request.follow_selectors)
     else:
-        targets = _discover_site_targets(entry_page, request.include_query)
+        targets = _discover_site_targets(entry_page, include_query=request.include_query)
     _admit_targets(state, targets, 1)
     if not state.pending:
         return state
@@ -180,7 +180,7 @@ def _traverse_children(
 
 def _admit_targets(
     state: _TraversalState,
-    targets: list[str],
+    targets: Sequence[str],
     depth: int,
 ) -> None:
     """Admit unique targets without exceeding page or depth budgets."""
@@ -269,7 +269,7 @@ def _handle_child_fetch_error(
     state: _TraversalState,
     index: int,
     target: str,
-    index_entry: dict[str, object],
+    index_entry: MutableMapping[str, object],
     child_path: Path,
     error: RemoteFetchError,
 ) -> TraversalControl:
@@ -316,7 +316,7 @@ def _process_fetched_child(
     index: int,
     target: str,
     depth: int,
-    index_entry: dict[str, object],
+    index_entry: MutableMapping[str, object],
     child: RemotePage,
 ) -> TraversalControl:
     """Deduplicate, discover from, and convert one fetched child page."""
@@ -344,7 +344,7 @@ def _process_fetched_child(
     if state.request.mode == "site":
         _admit_targets(
             state,
-            _discover_site_targets(child, state.request.include_query),
+            _discover_site_targets(child, include_query=state.request.include_query),
             depth + 1,
         )
     try:
@@ -485,7 +485,7 @@ def _validate_request(request: RemoteBuildRequest) -> _RemoteLimits:
     )
 
 
-def _select_follow_targets(page: RemotePage, selectors: tuple[str, ...]) -> list[str]:
+def _select_follow_targets(page: RemotePage, selectors: Sequence[str]) -> list[str]:
     """Select unique eligible anchors in entry-document order."""
     try:
         compiled = tuple(soupsieve.compile(selector) for selector in selectors)
@@ -508,7 +508,7 @@ def _select_follow_targets(page: RemotePage, selectors: tuple[str, ...]) -> list
     return targets
 
 
-def _discover_site_targets(page: RemotePage, include_query: bool) -> list[str]:
+def _discover_site_targets(page: RemotePage, *, include_query: bool) -> list[str]:
     """Discover unique eligible site targets in source-document order."""
 
     def discoverable(anchor: Tag, target: str) -> bool:
@@ -562,7 +562,7 @@ def _source_section_bytes(markdown: str) -> bytes:
 
 def _write_debugging_index(
     workspace: Path,
-    pages: list[dict[str, object]],
+    pages: Sequence[Mapping[str, object]],
 ) -> None:
     """Atomically write the human-readable, explicitly unstable workspace index."""
     payload = {
@@ -596,7 +596,7 @@ def _write_debugging_index(
 
 
 def _record_fetch_failure(
-    index_entry: dict[str, object],
+    index_entry: MutableMapping[str, object],
     content_path: Path,
     error: RemoteFetchError,
 ) -> None:
@@ -608,7 +608,7 @@ def _record_fetch_failure(
 
 
 def _record_fatal_fetch(
-    index_entry: dict[str, object],
+    index_entry: MutableMapping[str, object],
     content_path: Path,
     error: BaseException,
 ) -> None:

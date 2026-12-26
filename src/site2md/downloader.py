@@ -204,6 +204,7 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     def __init__(
         self,
         accounting: ResponseAccounting,
+        *,
         request_policy: TraversalRequestPolicy | None = None,
         content_path: Path | None = None,
     ) -> None:
@@ -290,7 +291,9 @@ def _fetch_page(
         if request_policy is not None:
             request_policy.prepare_request(url)
         opener = urllib.request.build_opener(
-            _SafeRedirectHandler(accounting, request_policy, content_path),
+            _SafeRedirectHandler(
+                accounting, request_policy=request_policy, content_path=content_path
+            ),
             _SharedHTTPSHandler(),
         )
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})

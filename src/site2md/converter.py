@@ -4,17 +4,23 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlsplit
 
-from bs4 import BeautifulSoup, Comment, NavigableString, Tag
-from bs4.element import PreformattedString
+from bs4 import BeautifulSoup
+from bs4.element import Comment, NavigableString, PreformattedString, Tag
 from markdownify import MarkdownConverter
 
 from site2md._formulas import FORMULA
 from site2md._mathml import math_to_tex
 from site2md.downloader import RemotePage
+
+if TYPE_CHECKING:
+    # Match Tag.find_parent without importing newer type aliases on Beautiful Soup 4.12.
+    from bs4._typing import _StrainableAttribute
+    from bs4.element import _OptionalFindMethodName
 
 _EXCLUDED_TAG_NAMES = frozenset({"nav", "script", "style", "noscript"})
 _EXCLUDED_CLASS_NAMES = frozenset(
@@ -39,21 +45,26 @@ _TEX_SCRIPT_TYPE = re.compile(r"\s*math/tex\s*(?:;\s*mode\s*=\s*(display))?\s*",
 class _Tag(Tag):
     """A tag that finds a parent by name without a search filter: markdownify asks at every element."""
 
-    def find_parent(self, name: Any = None, attrs: Any = {}, **kwargs: Any) -> Tag | None:
+    def find_parent(
+        self,
+        name: _OptionalFindMethodName = None,
+        attrs: dict[str, _StrainableAttribute] | None = None,
+        **kwargs: _StrainableAttribute,
+    ) -> Tag | None:
         if type(name) is str and not attrs and not kwargs:
             parent = self.parent
             while parent is not None and parent.name != name:
                 parent = parent.parent
             return parent
-        return super().find_parent(name, attrs, **kwargs)
+        return super().find_parent(name, attrs or {}, **kwargs)
 
 
 class _Converter(MarkdownConverter):
     """A converter that writes formulas as TeX, and a loose list with blank lines between its items."""
 
-    def __init__(self, **options: Any) -> None:
-        super().__init__(**options)
-        # The last item of each loose list, by the id of its list, so that a list is read once and not at every item.
+    def __init__(self) -> None:
+        super().__init__(heading_style="atx")
+        # Cache the last item by list ID to avoid scanning the list for every item.
         self._last_items_of_loose_lists: dict[int, Tag | None] = {}
 
     def convert_li(self, el: Tag, text: str | None, parent_tags: set[str]) -> str:
@@ -80,7 +91,7 @@ class _Converter(MarkdownConverter):
     def escape(self, text: str, parent_tags: set[str]) -> str:
         """Escape the text of a node except its formulas, where `_` and `*` are TeX and not Markdown."""
         # The stub of markdownify 1.2 leaves out `escape`, which every supported version has.
-        escape_prose = super().escape  # type: ignore[misc]
+        escape_prose: Callable[[str, set[str]], str] = super().escape  # type: ignore[misc]
         # Every formula holds a dollar sign or a backslash, and most text holds neither.
         if "$" not in text and "\\" not in text:
             return escape_prose(text, parent_tags)
@@ -114,7 +125,7 @@ class _Converter(MarkdownConverter):
         return _write_tex(el.get_text().strip(), is_display=bool(script_type.group(1)))
 
 
-def _parse(markup: str | bytes, encoding: str | None = None) -> BeautifulSoup:
+def _parse(markup: str | bytes, *, encoding: str | None = None) -> BeautifulSoup:
     """Parse HTML with the standard-library parser."""
     return BeautifulSoup(markup, "html.parser", from_encoding=encoding, element_classes={Tag: _Tag})
 
@@ -161,7 +172,7 @@ def _write_math(math: Tag, *, is_display: bool) -> str:
     return str(math) if tex is None else _write_tex(tex, is_display=is_display)
 
 
-def _clean_soup(soup: BeautifulSoup, source_url: str | None = None) -> None:
+def _clean_soup(soup: BeautifulSoup, *, source_url: str | None = None) -> None:
     """Remove elements excluded from generated Markdown, and resolve a remote page's references.
 
     A source URL makes relative links and images absolute, using HTML base URL rules.
@@ -255,14 +266,13 @@ def _convert_soup_to_markdown(soup: BeautifulSoup, source: str) -> str:
         or soup.body
         or soup
     )
-    # A search by name or class finds tags only.
-    return _render_markdown(soup, cast(Tag, main_content), source)
+    return _render_markdown(soup, main_content, source)
 
 
 def md(soup: BeautifulSoup) -> str:
     """Render a parsed tree as Markdown."""
-    # Keeps the name of the markdownify function it replaced, which the tests swap to make a conversion fail.
-    return _Converter(heading_style="atx").convert_soup(soup)
+    # Keep the original function name so tests can substitute a failing converter.
+    return _Converter().convert_soup(soup)
 
 
 def convert_html_to_markdown(html_path: Path) -> str:
@@ -277,6 +287,6 @@ def convert_html_to_markdown(html_path: Path) -> str:
 
 def convert_remote_page_to_markdown(page: RemotePage) -> str:
     """Convert a remote page while retaining usable remote references."""
-    soup = _parse(page.content, page.encoding)
-    _clean_soup(soup, page.source_url)
+    soup = _parse(page.content, encoding=page.encoding)
+    _clean_soup(soup, source_url=page.source_url)
     return _render_markdown(soup, soup.body or soup, page.source_url)

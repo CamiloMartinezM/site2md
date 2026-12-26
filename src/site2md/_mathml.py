@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from bs4 import NavigableString, Tag
+from bs4.element import NavigableString, Tag
 
 _TOKEN_NAMES = frozenset({"mi", "mn", "mo", "mtext"})
 # How many children each element takes. `mrow`, `msqrt` and `math` take any number.

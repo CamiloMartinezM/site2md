@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import suppress
 from email.message import Message
 from pathlib import Path
@@ -544,7 +544,7 @@ def _start(
     log: BinaryIO,
     commands_read: int,
     answers_write: int,
-    environment: dict[str, str],
+    environment: Mapping[str, str],
 ) -> _Process:
     """Start the browser, which reads commands from the first pipe and writes its answers to the second."""
     arguments = [program, *BROWSER_SWITCHES, f"--user-data-dir={profile}"]
@@ -591,7 +591,7 @@ def _start(
     return _Process(pid, None)
 
 
-def _response_headers(response: DevToolsMessage) -> Message:
+def _response_headers(response: DevToolsMessage) -> Message[str, str]:
     """Return the headers of a response that a plain fetch's checks read, as it has them."""
     headers = Message()
     for name, value in response.get("headers", {}).items():
@@ -697,8 +697,11 @@ def fetch_with_browser(
             reason = browser.stopped_reason()
             message = "The browser stopped before the page was read"
             if profile is not None and not browser.has_answered:
-                # Its lock keeps a second browser out of a folder, and the browser's own words for that vary.
-                message += f"{f': {reason}' if reason else ''}. Another browser may have the folder '{profile}' open."
+                # Each browser reports profile locks differently.
+                message += (
+                    f"{f': {reason}' if reason else ''}. "
+                    f"Another browser may have the folder '{profile}' open."
+                )
             else:
                 message += f": {reason}" if reason else "."
             raise RemoteFetchError(message) from None

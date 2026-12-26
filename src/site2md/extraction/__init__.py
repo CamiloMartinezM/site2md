@@ -21,8 +21,10 @@ import marko
 from jsonschema import (  # type: ignore[import-untyped]
     Draft202012Validator,
     SchemaError,
+    ValidationError,
 )
 from marko.element import Element
+from marko.inline import InlineElement
 from packaging.version import InvalidVersion, Version
 
 from site2md._formulas import FORMULA
@@ -31,7 +33,7 @@ from site2md.extractors.v1 import (
     ConvertedDocument,
     Diagnostic,
     Extraction,
-    Extractor,
+    JsonValue,
     Node,
     RecordCandidate,
     SourceSection,
@@ -105,7 +107,7 @@ NODE_KINDS = {
 }
 
 
-class Formula(marko.inline.InlineElement):
+class Formula(InlineElement):
     """A TeX formula, which Markdown has no syntax for: Marko reads it as one text node, as written."""
 
     # The priority of a code span, so that a code span that starts first keeps its text.
@@ -156,7 +158,7 @@ class ExtractorInfo:
     implementation_version: str | None
     record_schema_id: str | None
     record_schema_version: str | None
-    record_schema: Mapping[str, Any]
+    record_schema: Mapping[str, JsonValue]
     detail: str
 
 
@@ -167,7 +169,7 @@ class _DiscoveredExtractor:
     info: ExtractorInfo
     provider: Distribution
     entry_point: EntryPoint | None
-    declaration: Mapping[str, Any] | None
+    declaration: Mapping[str, JsonValue] | None
     failure_code: str | None = None
 
 
@@ -292,14 +294,16 @@ def _discover_extractors(*, entry_points_only: bool = False) -> tuple[_Discovere
 
 def _inspect_provider(
     provider: Distribution,
-    entry_points: tuple[EntryPoint, ...],
-    manifest_files: tuple[PackagePath, ...],
-    metadata_errors: list[str],
+    entry_points: Sequence[EntryPoint],
+    manifest_files: Sequence[PackagePath],
+    metadata_errors: Sequence[str],
 ) -> list[_DiscoveredExtractor]:
     """Validate one provider's static manifest against its entry points."""
     errors = list(metadata_errors)
     try:
-        provider_name = provider.metadata.get("Name")
+        provider_name = provider.metadata["Name"]
+    except KeyError:
+        provider_name = None
     except Exception as cause:
         provider_name = None
         errors.append(f"provider distribution metadata could not be read: {cause}")
@@ -314,14 +318,13 @@ def _inspect_provider(
     if not provider_version:
         provider_version = "<unknown version>"
         errors.append("provider distribution version is missing")
-    declarations: list[Mapping[str, Any]] = []
+    declarations: list[Mapping[str, JsonValue]] = []
 
     if len(manifest_files) != 1:
         errors.append(f"provider must contain exactly one {MANIFEST_NAME}")
     else:
         try:
-            manifest_path = provider.locate_file(manifest_files[0])
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = json.loads(manifest_files[0].read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError) as cause:
             errors.append(f"provider manifest could not be read: {cause}")
         else:
@@ -411,7 +414,7 @@ def _inspect_provider(
 
 
 def _declaration_errors(
-    declaration: Mapping[str, Any],
+    declaration: Mapping[str, JsonValue],
 ) -> tuple[list[str], bool]:
     """Return static shape and interface errors for one declaration."""
     errors: list[str] = []
@@ -437,7 +440,7 @@ def _declaration_errors(
     return errors, unsupported
 
 
-def _record_schema_errors(record_schema: Mapping[str, Any]) -> list[str]:
+def _record_schema_errors(record_schema: Mapping[str, JsonValue]) -> list[str]:
     """Return identity, version, and self-contained schema errors."""
     errors: list[str] = []
     schema_id = record_schema.get("id")
@@ -465,7 +468,7 @@ def _record_schema_errors(record_schema: Mapping[str, Any]) -> list[str]:
     if reference_error is not None:
         errors.append(reference_error)
     try:
-        Draft202012Validator.check_schema(_json_native(schema))
+        Draft202012Validator.check_schema(schema)
     except SchemaError as cause:
         errors.append(f"record schema is invalid: {cause.message}")
     return errors
@@ -478,9 +481,9 @@ def _absolute_uri(value: str) -> bool:
 
 
 def _schema_reference_error(
-    root: Mapping[str, Any],
-    value: Any,
-    resource_root: Mapping[str, Any] | None = None,
+    root: Mapping[str, JsonValue],
+    value: JsonValue,
+    resource_root: Mapping[str, JsonValue] | None = None,
 ) -> str | None:
     """Return the first external or unresolved schema-reference error."""
     if not isinstance(value, Mapping):
@@ -504,13 +507,13 @@ def _schema_reference_error(
     return None
 
 
-def _local_reference_exists(resource_root: Mapping[str, Any], reference: str) -> bool:
+def _local_reference_exists(resource_root: Mapping[str, JsonValue], reference: str) -> bool:
     """Return whether a local JSON Pointer or anchor resolves in the schema."""
     fragment = unquote(reference[1:])
     if not fragment:
         return True
     if fragment.startswith("/"):
-        current: Any = resource_root
+        current: JsonValue = resource_root
         for encoded_part in fragment[1:].split("/"):
             part = encoded_part.replace("~1", "/").replace("~0", "~")
             if isinstance(current, Mapping) and part in current:
@@ -529,9 +532,9 @@ def _local_reference_exists(resource_root: Mapping[str, Any], reference: str) ->
 
 
 def _contains_schema_anchor(
-    value: Any,
+    value: JsonValue,
     anchor: str,
-    resource_root: Mapping[str, Any],
+    resource_root: Mapping[str, JsonValue],
 ) -> bool:
     """Return whether a schema tree declares one static or dynamic anchor."""
     if not isinstance(value, Mapping):
@@ -545,9 +548,9 @@ def _contains_schema_anchor(
     )
 
 
-def _schema_children(schema: Mapping[str, Any]) -> tuple[Any, ...]:
+def _schema_children(schema: Mapping[str, JsonValue]) -> tuple[JsonValue, ...]:
     """Return only values that Draft 2020-12 defines as child schemas."""
-    children: list[Any] = []
+    children: list[JsonValue] = []
     for keyword in SCHEMA_VALUE_KEYWORDS:
         if keyword in schema:
             children.append(schema[keyword])
@@ -563,8 +566,8 @@ def _schema_children(schema: Mapping[str, Any]) -> tuple[Any, ...]:
 
 
 def _declaration_information(
-    declaration: Mapping[str, Any] | None,
-) -> tuple[str | None, str | None, str | None, Mapping[str, Any]]:
+    declaration: Mapping[str, JsonValue] | None,
+) -> tuple[str | None, str | None, str | None, Mapping[str, JsonValue]]:
     """Extract public listing fields from one declaration when present."""
     if declaration is None:
         return None, None, None, {}
@@ -626,7 +629,7 @@ def _converted_document(markdown: str, line_starts: Sequence[int]) -> ConvertedD
 
     sections = tuple(
         SourceSection(source=source, nodes=tuple(nodes))
-        for source, nodes in zip(section_sources, section_nodes)
+        for source, nodes in zip(section_sources, section_nodes, strict=True)
     )
     return ConvertedDocument(sections=sections, _markdown=markdown)
 
@@ -649,7 +652,7 @@ def _normalize_markdown(markdown: str) -> tuple[str, tuple[int, ...]]:
 
 
 def _source_marker(
-    markdown: str, original_offsets: tuple[int, ...], marko_node: object
+    markdown: str, original_offsets: Sequence[int], marko_node: object
 ) -> str | None:
     """Return a standalone source marker's attributed source, if present."""
     if type(marko_node).__name__ != "HTMLBlock":
@@ -661,7 +664,7 @@ def _source_marker(
 
 def _owned_node(
     line_starts: Sequence[int],
-    original_offsets: tuple[int, ...],
+    original_offsets: Sequence[int],
     marko_node: object,
     section_index: int,
 ) -> Node:
@@ -690,7 +693,7 @@ def _owned_node(
     else:
         children = ()
         text = ""
-    attributes: dict[str, Any] = {}
+    attributes: dict[str, JsonValue] = {}
     level = getattr(marko_node, "level", None)
     if isinstance(level, int):
         attributes["level"] = level
@@ -768,7 +771,7 @@ def _decode_entity(match: re.Match[str]) -> str:
 
 def _source_span(
     line_starts: Sequence[int],
-    original_offsets: tuple[int, ...],
+    original_offsets: Sequence[int],
     section_index: int,
     normalized_start: int,
     normalized_end: int,
@@ -849,14 +852,14 @@ def _validated_records(
     document: ConvertedDocument,
     line_starts: Sequence[int],
     section_bounds: Sequence[tuple[int, int] | None],
-) -> tuple[tuple[RecordCandidate, ...], list[dict[str, Any]]]:
+) -> tuple[tuple[RecordCandidate, ...], list[dict[str, JsonValue]]]:
     """Validate candidate values and provenance without changing their order."""
     if not isinstance(records, tuple):
         raise ExtractionError(
             "site2md.extractor_output_invalid",
             "Extractor records must be an ordered sequence",
         )
-    native_values: list[dict[str, Any]] = []
+    native_values: list[dict[str, JsonValue]] = []
     for index, candidate in enumerate(records):
         if not isinstance(candidate, RecordCandidate):
             raise ExtractionError(
@@ -888,13 +891,12 @@ def _validated_records(
                 section_bounds,
                 context=f"record candidate {index} provenance {span_index}",
             )
-        native = _json_native(candidate.value)
-        native_values.append(cast(dict[str, Any], native))
+        native_values.append({key: _json_native(value) for key, value in candidate.value.items()})
     return records, native_values
 
 
 def _validate_json_value(
-    value: Any,
+    value: object,
     *,
     path: str,
     ancestors: set[int] | None = None,
@@ -1013,7 +1015,7 @@ def _validate_span(
         )
 
 
-def _schema_validation_message(error: Any) -> str:
+def _schema_validation_message(error: ValidationError) -> str:
     """Return a deterministic record-schema failure message."""
     location = "$"
     for part in error.absolute_path:
@@ -1021,7 +1023,7 @@ def _schema_validation_message(error: Any) -> str:
     return f"{location}: {error.message}"
 
 
-def _freeze_json_value(value: Any) -> Any:
+def _freeze_json_value(value: JsonValue) -> JsonValue:
     """Return a deeply immutable JSON-compatible value."""
     if isinstance(value, Mapping):
         return MappingProxyType({key: _freeze_json_value(nested) for key, nested in value.items()})
@@ -1030,7 +1032,7 @@ def _freeze_json_value(value: Any) -> Any:
     return value
 
 
-def _json_native(value: Any) -> Any:
+def _json_native(value: JsonValue) -> JsonValue:
     """Return mutable JSON-native containers while preserving insertion order."""
     if isinstance(value, Mapping):
         return {key: _json_native(nested) for key, nested in value.items()}
@@ -1039,7 +1041,7 @@ def _json_native(value: Any) -> Any:
     return value
 
 
-def _dump_json(value: object) -> str:
+def _dump_json(value: JsonValue) -> str:
     """Serialize a value as indented UTF-8-ready JSON with a trailing newline."""
     return (
         json.dumps(
@@ -1059,10 +1061,11 @@ def _result_payload(
     records: tuple[RecordCandidate, ...],
     diagnostics: tuple[Diagnostic, ...],
     provider: Distribution,
-    declaration: Mapping[str, Any],
-) -> Mapping[str, Any]:
+    declaration: Mapping[str, JsonValue],
+) -> Mapping[str, JsonValue]:
     """Construct the host-owned extraction-result envelope."""
     schema = declaration["record_schema"]
+    assert isinstance(schema, Mapping)
     return {
         "format_version": 1,
         "extractor": {
@@ -1099,14 +1102,14 @@ def _result_payload(
     }
 
 
-def _provenance(candidate: RecordCandidate, document: ConvertedDocument) -> Mapping[str, Any]:
+def _provenance(candidate: RecordCandidate, document: ConvertedDocument) -> Mapping[str, JsonValue]:
     """Serialize ordered source spans with the first span as primary."""
     primary = dict(_span_payload(candidate.provenance[0], document))
     primary["spans"] = [_span_payload(span, document) for span in candidate.provenance]
     return primary
 
 
-def _span_payload(span: SourceSpan, document: ConvertedDocument) -> Mapping[str, Any]:
+def _span_payload(span: SourceSpan, document: ConvertedDocument) -> Mapping[str, JsonValue]:
     """Serialize one source span with its source attribution."""
     section = document.sections[span.source_section]
     return {
@@ -1138,7 +1141,7 @@ def extract(
     entry_point = selected.entry_point
     if declaration is None or entry_point is None:
         raise AssertionError("Available Extractor lacks static discovery metadata")
-    schema = declaration["record_schema"]["schema"]
+    schema = selected.info.record_schema
 
     try:
         factory = entry_point.load()
@@ -1154,13 +1157,14 @@ def extract(
             f"Extractor {extractor_id} does not expose a callable factory",
         ) from interface_cause
     try:
-        extractor: Extractor = factory()
+        extractor = factory()
     except Exception as cause:
         raise ExtractionError(
             "site2md.extractor_factory_failed",
             f"Extractor factory {extractor_id} failed: {cause}",
         ) from cause
-    if not callable(getattr(extractor, "extract", None)):
+    extract_records: object = getattr(extractor, "extract", None)
+    if not callable(extract_records):
         interface_cause = TypeError("Extractor factory result has no callable extract method")
         raise ExtractionError(
             "site2md.extractor_interface_invalid",
@@ -1169,7 +1173,7 @@ def extract(
     line_starts = _line_starts(markdown)
     document = _converted_document(markdown, line_starts)
     try:
-        provider_result = extractor.extract(document)
+        provider_result = extract_records(document)
     except Exception as cause:
         raise ExtractionError(
             "site2md.extractor_execution_failed",
