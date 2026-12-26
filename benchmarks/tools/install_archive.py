@@ -26,7 +26,7 @@ def _download(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            body = response.read(MAX_ARCHIVE_BYTES + 1)
+            body: bytes = response.read(MAX_ARCHIVE_BYTES + 1)
     except (urllib.error.URLError, TimeoutError) as error:
         raise SystemExit(f"error: could not download {url}: {error}") from error
     if len(body) > MAX_ARCHIVE_BYTES:

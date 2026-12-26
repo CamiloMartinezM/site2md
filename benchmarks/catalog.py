@@ -142,10 +142,10 @@ def _footnote(value: JsonValue, where: str) -> Footnote:
     data = expect_object(value, where)
     _check_keys(data, required=("column", "text"), optional=(), where=where)
     named = expect_string(data["column"], f"{where}.column")
-    column = next((candidate for candidate in FOOTNOTE_COLUMNS if candidate == named), None)
-    if column is None:
-        raise ValueError(f"{where}: column '{named}' is not one of {FOOTNOTE_COLUMNS}")
-    return Footnote(column, expect_string(data["text"], f"{where}.text"))
+    for column in FOOTNOTE_COLUMNS:
+        if column == named:
+            return Footnote(column, expect_string(data["text"], f"{where}.text"))
+    raise ValueError(f"{where}: column '{named}' is not one of {FOOTNOTE_COLUMNS}")
 
 
 def _count_file(path: Path, format_python: PythonFormatter) -> LineCount:

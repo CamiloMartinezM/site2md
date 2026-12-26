@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from benchmarks.catalog import load_tool, tool_ids
@@ -25,7 +26,7 @@ def render_files() -> dict[Path, str]:
     results = load_results()
     pin = read_pin()
     generated = render_generated(tools, results, page_date=pin.downloaded, page_sha256=pin.sha256)
-    documents = {
+    documents: dict[Path, Callable[[str], str]] = {
         BENCHMARKS_DOCUMENT: lambda document: splice_generated(document, generated),
         README_DOCUMENT: lambda document: render_readme(document, tools, results),
     }

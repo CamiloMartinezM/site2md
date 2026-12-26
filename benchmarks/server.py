@@ -39,7 +39,7 @@ class FixtureServer:
                 self.wfile.write(body)
 
             def log_message(self, format: str, *args: object) -> None:
-                pass
+                """Keep the default request log out of the benchmark output."""
 
         # Port 0 lets the system pick a free port, so parallel runs never collide.
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from benchmarks._types import RequestLog
@@ -46,7 +46,7 @@ def _decoy_country(template: str, number: int) -> str:
     return country
 
 
-def _page(head: str, tail: str, countries: list[str], links: list[str]) -> bytes:
+def _page(head: str, tail: str, countries: Sequence[str], links: Sequence[str]) -> bytes:
     """Assemble one page from the copy's head and tail, some countries and its links."""
     menu = "".join(f'<li><a href="{link}">{link}</a></li>' for link in links)
     section = '<section id="countries">'

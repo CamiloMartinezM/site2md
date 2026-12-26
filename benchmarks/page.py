@@ -38,7 +38,7 @@ def _download() -> bytes:
     request = urllib.request.Request(PAGE_URL, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            body = response.read(MAX_PAGE_BYTES + 1)
+            body: bytes = response.read(MAX_PAGE_BYTES + 1)
     except (urllib.error.URLError, TimeoutError) as error:
         raise HarnessError(f"could not download {PAGE_URL}: {error}") from error
     if len(body) > MAX_PAGE_BYTES:

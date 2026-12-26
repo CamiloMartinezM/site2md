@@ -1,27 +1,40 @@
+from __future__ import annotations
+
 import sys  # 127.0.0.1-only
+from collections.abc import AsyncGenerator
 
-from scrapling.spiders import LinkExtractor, Spider
-
-seen = {sys.argv[1]}
+from scrapling.spiders import LinkExtractor, Request, Response, Spider
 
 
 class Countries(Spider):
     name = "countries"
-    start_urls = tuple(seen)
 
-    async def parse(self, response):
-        for c in response.css(".country"):
+    def __init__(self, url: str) -> None:
+        """Start a new crawl with the entry page already queued.
+
+        Args:
+            url: Entry page on the local benchmark server.
+        """
+        self.start_urls = [url]
+        self.seen = {url}
+        super().__init__()
+
+    async def parse(
+        self, response: Response
+    ) -> AsyncGenerator[dict[str, str | int | float | None] | Request, None]:
+        for country in response.css(".country"):
             yield {
-                "name": c.css(".country-name")[0].get_all_text(strip=True),
-                "capital": c.css(".country-capital::text").re_first(r"^(?!None$).+"),
-                "population": int(c.css(".country-population::text").get()),
-                "area_km2": float(c.css(".country-area::text").get()),
+                "name": country.css(".country-name")[0].get_all_text(strip=True),
+                "capital": country.css(".country-capital::text").re_first(r"^(?!None$).+"),
+                "population": int(country.css(".country-population::text")[0].get()),
+                "area_km2": float(country.css(".country-area::text")[0].get()),
             }
         depth = response.meta.get("depth", 0)
         for url in LinkExtractor(allow_domains="127.0.0.1").extract(response):
-            if depth < 2 and url not in seen and len(seen) < 20:
-                seen.add(url)
+            if depth < 2 and url not in self.seen and len(self.seen) < 20:
+                self.seen.add(url)
                 yield response.follow(url, meta={"depth": depth + 1})
 
 
-Countries().start().items.to_json("output.json")
+if __name__ == "__main__":
+    Countries(sys.argv[1]).start().items.to_json("output.json")
