@@ -1,3 +1,5 @@
+"""Crawl the benchmark site with Crawl4AI's HTTP strategy."""
+
 from __future__ import annotations
 
 import asyncio
@@ -26,6 +28,7 @@ SCHEMA = {
 
 
 async def main() -> None:
+    """Print country records from up to twenty local pages as JSON."""
     config = CrawlerRunConfig(
         extraction_strategy=JsonCssExtractionStrategy(SCHEMA),
         deep_crawl_strategy=BFSDeepCrawlStrategy(

@@ -1,4 +1,4 @@
-"""Installed-command tests that build prints the text it was given as it is, brackets and all."""
+"""Check that build messages preserve brackets and other markup in user input."""
 
 from __future__ import annotations
 
@@ -33,7 +33,11 @@ class BuildMessageTests(InstalledCliTestCase):
         returncode: int = 0,
         extra_environment: Mapping[str, str] | None = None,
     ) -> list[str]:
-        """Build with and without the progress bar, and return the lines that both runs print."""
+        """Compare output from builds with and without a progress bar.
+
+        Returns:
+            list[str]: The message lines common to both runs.
+        """
         environment = {**WIDE, **(extra_environment or {})}
         with_bar = self.run_site2md("build", *arguments, extra_environment=environment)
         without_bar = self.run_site2md(
@@ -53,14 +57,22 @@ class BuildMessageTests(InstalledCliTestCase):
 
     @staticmethod
     def write_page(folder: Path) -> Path:
-        """Create the folder with one page in it, and return the folder."""
+        """Create a single-page local site.
+
+        Returns:
+            Path: The folder containing the new index.html file.
+        """
         folder.mkdir()
         (folder / "index.html").write_text(PAGE, encoding="utf-8")
         return folder
 
     @staticmethod
     def local_lines(pages: Path, output: Path) -> list[str]:
-        """Return the lines of a local build of one page, as the issue words them."""
+        """Describe a successful local build of one page.
+
+        Returns:
+            list[str]: Expected messages in the order the command prints them.
+        """
         return [
             f"Scanning {pages} for HTML files...",
             "Found 1 HTML files.",

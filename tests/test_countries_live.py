@@ -1,4 +1,4 @@
-"""Opt-in live drift check for the built-in countries Extractor."""
+"""Check the countries Extractor against the live training page only when explicitly enabled."""
 
 from __future__ import annotations
 

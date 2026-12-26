@@ -19,14 +19,35 @@ PLATFORM_NAMES = {"win32": "windows", "linux": "linux"}
 
 
 def _without_owner(member: tarfile.TarInfo) -> tarfile.TarInfo:
-    """Replace the builder's user and group, which extracting as root would otherwise recreate."""
+    """Keep extraction as root from recreating the builder's user and group.
+
+    Args:
+        member: Metadata for an entry in the Linux archive.
+
+    Returns:
+        tarfile.TarInfo: The same entry with root ownership.
+    """
     member.uid = member.gid = 0
     member.uname = member.gname = "root"
     return member
 
 
 def archive_executable(folder: Path, destination: Path, *, version: str, platform: str) -> Path:
-    """Write the folder as `site2md-<version>-<platform>-x86_64` in an archive that unpacks to one folder of that name."""
+    """Publish a complete executable archive under a versioned name.
+
+    Args:
+        folder: The built executable and its supporting files.
+        destination: Directory for the finished download.
+        version: Package version used in the archive and folder names.
+        platform: Target system, either windows or linux.
+
+    Returns:
+        Path: The published ZIP or compressed tar archive.
+
+    Raises:
+        ValueError: If the platform has no executable build.
+        OSError: If the source cannot be read or the archive cannot be written.
+    """
     extension = ARCHIVE_EXTENSIONS.get(platform)
     if extension is None:
         raise ValueError(f"The executable has no build for '{platform}'.")
@@ -49,7 +70,14 @@ def archive_executable(folder: Path, destination: Path, *, version: str, platfor
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Archive the built folder for this platform and the installed site2md version, then return the exit status."""
+    """Archive the built folder for this platform and the installed version.
+
+    Args:
+        argv: Arguments after the script name, defaulting to the command line.
+
+    Returns:
+        int: Zero on success or one for a missing build or mismatched release tag.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "folder", type=Path, help="the folder that executable/build.py wrote, dist/site2md"

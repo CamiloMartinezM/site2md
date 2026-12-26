@@ -21,7 +21,14 @@ from benchmarks.results import load_results
 
 
 def render_files() -> dict[Path, str]:
-    """Return the new text of BENCHMARKS.md, the README and both charts, built from the committed files."""
+    """Rebuild the benchmark documents and charts in memory.
+
+    Returns:
+        dict[Path, str]: New contents keyed by destination path.
+
+    Raises:
+        HarnessError: If a definition, pin or document marker is invalid.
+    """
     tools = [load_tool(TOOLS_DIRECTORY / tool_id) for tool_id in tool_ids()]
     results = load_results()
     pin = read_pin()

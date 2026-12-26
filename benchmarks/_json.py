@@ -6,35 +6,70 @@ from benchmarks._types import JsonValue
 
 
 def expect_object(value: JsonValue, where: str) -> dict[str, JsonValue]:
-    """Return a JSON object, or raise an error that names where it was expected."""
+    """Check that a JSON value is an object.
+
+    Returns:
+        dict[str, JsonValue]: The original object with its string keys.
+
+    Raises:
+        TypeError: If the value at `where` is not an object.
+    """
     if not isinstance(value, dict):
         raise TypeError(f"{where} must be an object")
     return value
 
 
 def expect_list(value: JsonValue, where: str) -> list[JsonValue]:
-    """Return a JSON array, or raise an error that names where it was expected."""
+    """Check that a JSON value is an array.
+
+    Returns:
+        list[JsonValue]: The array in its original order.
+
+    Raises:
+        TypeError: If the value at `where` is not an array.
+    """
     if not isinstance(value, list):
         raise TypeError(f"{where} must be a list")
     return value
 
 
 def expect_string(value: JsonValue, where: str) -> str:
-    """Return a JSON string, or raise an error that names where it was expected."""
+    """Check that a JSON value is a string.
+
+    Returns:
+        str: The original string, including any whitespace.
+
+    Raises:
+        TypeError: If the value at `where` is not a string.
+    """
     if not isinstance(value, str):
         raise TypeError(f"{where} must be a string")
     return value
 
 
 def expect_boolean(value: JsonValue, where: str) -> bool:
-    """Return a JSON boolean, or raise an error that names where it was expected."""
+    """Check that a JSON value is a boolean.
+
+    Returns:
+        bool: The original boolean value.
+
+    Raises:
+        TypeError: If the value at `where` is not a boolean.
+    """
     if not isinstance(value, bool):
         raise TypeError(f"{where} must be a boolean")
     return value
 
 
 def expect_number(value: JsonValue, where: str) -> float:
-    """Return a JSON number, or raise an error that names where it was expected."""
+    """Read a JSON integer or decimal as a floating-point number.
+
+    Returns:
+        float: The number in floating-point form.
+
+    Raises:
+        TypeError: If the value at `where` is a boolean or another nonnumeric value.
+    """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"{where} must be a number")
     return float(value)

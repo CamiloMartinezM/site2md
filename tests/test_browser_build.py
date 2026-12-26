@@ -1,4 +1,4 @@
-"""Installed-command tests of build --browser, which reads a page from an installed Chromium-based browser."""
+"""Test the installed build --browser command with a local Chromium-based browser."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ ACCEPT_TEST_CERTIFICATE_HOOK = """from site2md import browser
 
 browser.BROWSER_SWITCHES += ("--ignore-certificate-errors",)
 """
-# Holds the browser open for a few seconds more, which is long enough for it to save a download if it may.
+# Leave the browser open long enough to reveal an unexpected download.
 DELAY_CLOSE_HOOK = """import json
 import time
 
@@ -76,7 +76,7 @@ def delayed_dumps(value, *arguments, **options):
 
 json.dumps = delayed_dumps
 """
-# The browser's first answer comes four seconds late, as from a browser that starts slowly on a busy runner.
+# Simulate a slow browser startup on a busy runner.
 SLOW_START_HOOK = """import json
 import time
 
@@ -91,7 +91,7 @@ def slow_dumps(value, *arguments, **options):
 
 json.dumps = slow_dumps
 """
-# Hands site2md the end of a virtual time budget a second late, after a page that moved on has loaded.
+# Deliver the old page's budget event after the new page has loaded.
 LATE_BUDGET_END_HOOK = """import time
 
 from site2md import browser
@@ -110,7 +110,7 @@ browser._Browser.receive = late_receive
 """
 # Room for a test's slow start on top of the browser's own, which takes seconds on a CI runner.
 TWENTY_SECOND_TIMEOUT_HOOK = SHORT_TIMEOUT_HOOK.replace("= 3", "= 20")
-# Makes the removal of the browser's folder fail, as it does where a process still holds a file in it.
+# Simulate a browser process holding a file open during cleanup.
 KEEP_BROWSER_FOLDER_HOOK = """import shutil
 
 rmtree = shutil.rmtree
@@ -129,7 +129,7 @@ shutil.rmtree = stuck_rmtree
 
 
 class BrowserBuildTests(BrowserTestCase):
-    """Build pages with --browser against the local server, with pages whose scripts make the content."""
+    """Build local pages whose scripts supply the content in --browser mode."""
 
     def build(
         self,
@@ -138,7 +138,11 @@ class BrowserBuildTests(BrowserTestCase):
         *options: object,
         extra_environment: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        """Run build --browser for a URL and return the result."""
+        """Run a browser build without the progress bar.
+
+        Returns:
+            subprocess.CompletedProcess[str]: The command's exit status and text streams.
+        """
         return self.run_site2md(
             "build",
             url,
@@ -254,7 +258,7 @@ class BrowserBuildTests(BrowserTestCase):
     def test_a_frame_of_another_site_asks_with_the_same_user_agent(self) -> None:
         routes: dict[str, Route] = {"/from-frame": (200, {"Content-Type": "text/plain"}, b"ok")}
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
-            # localhost is another site than 127.0.0.1, so the browser runs the frame in a process of its own.
+            # A cross-site frame runs in a separate process.
             other = server.origin.replace("127.0.0.1", "localhost")
             routes["/page"] = (
                 200,
@@ -283,7 +287,7 @@ class BrowserBuildTests(BrowserTestCase):
                 self.assertTrue(user_agent.endswith(" site2md/0.7.0"), f"{path}: {user_agent}")
 
     def test_a_service_worker_and_the_request_it_makes_ask_with_the_same_user_agent(self) -> None:
-        # The browser fetches a worker's script itself, before any session of the build can see the worker.
+        # The browser fetches the worker script before the build can see its session.
         page = script_page(
             'navigator.serviceWorker.register("/worker.js")'
             ".then(function () { return navigator.serviceWorker.ready; })"
@@ -302,7 +306,7 @@ class BrowserBuildTests(BrowserTestCase):
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
             output = Path(temp_dir) / "out.md"
 
-            # The page shows its marker once the worker is active, so both requests have been made by then.
+            # The ready marker appears only after both requests.
             result = self.build(f"{server.origin}/page", output, "--wait-for", "p.ready")
 
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -334,7 +338,7 @@ class BrowserBuildTests(BrowserTestCase):
             self.assertNotIn("at twelve seconds", markdown)
 
     def test_wait_for_reads_a_page_that_keeps_a_request_open(self) -> None:
-        # The page's own time stands still while the request is open, so only a selector can end the wait.
+        # The open request stops virtual time, leaving only the selector to end the wait.
         page = script_page(
             """
             fetch("/hang");
@@ -417,7 +421,7 @@ class BrowserBuildTests(BrowserTestCase):
     def test_a_page_that_moves_to_another_site_is_read_where_it_ends(self) -> None:
         routes: dict[str, Route] = {}
         with RecordingServer(routes) as server, tempfile.TemporaryDirectory() as temp_dir:
-            # localhost is another site than 127.0.0.1, so the browser reads the new page in a new process.
+            # Navigating to another site makes the browser switch processes.
             other = server.origin.replace("127.0.0.1", "localhost")
             routes["/script"] = (
                 200,
@@ -443,7 +447,7 @@ class BrowserBuildTests(BrowserTestCase):
                     '"<p>Final text</p>"; }, 2000);'
                 ),
             )
-            # On a fast machine the first page's budget can end after the new page has loaded, which the hook forces.
+            # Force the old budget to expire after the new page loads.
             late_end = self.startup_hook_environment(Path(temp_dir), LATE_BUDGET_END_HOOK)
             for attempt, (path, environment) in enumerate(
                 (("/script", None), ("/refresh", None), ("/script", late_end))
@@ -639,7 +643,7 @@ class BrowserBuildTests(BrowserTestCase):
 
 
 class BrowserOptionRulesTests(InstalledCliTestCase):
-    """The combinations that --browser doesn't allow fail before any request, and need no browser."""
+    """Check that invalid --browser combinations fail before fetching or starting a browser."""
 
     def test_browser_is_rejected_in_follow_and_site_mode(self) -> None:
         with (
@@ -752,7 +756,7 @@ class BrowserOptionRulesTests(InstalledCliTestCase):
 
 
 class BrowserBuildFailureTests(BrowserTestCase):
-    """Each failure that a plain fetch reports is reported the same way, and leaves the output as it was."""
+    """Check that browser builds report fetch failures and preserve previous output."""
 
     def build_failing(
         self,
@@ -761,7 +765,11 @@ class BrowserBuildFailureTests(BrowserTestCase):
         *options: object,
         extra_environment: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        """Run build --browser over an existing output file and assert that it failed and left the file alone."""
+        """Verify that a failed browser build preserves the previous output.
+
+        Returns:
+            subprocess.CompletedProcess[str]: The failed command and its diagnostics.
+        """
         output = temp_root / "out.md"
         output.write_text("previous", encoding="utf-8")
         result = self.run_site2md(
@@ -913,9 +921,7 @@ class BrowserBuildFailureTests(BrowserTestCase):
             self.assert_every_request_has_the_site2md_user_agent(server)
 
     def test_what_a_page_asks_as_a_failed_build_closes_it_has_the_user_agent(self) -> None:
-        # What a browser asks once the page's session has ended has no label, so the page has to be gone before the
-        # browser is told to close. Whether the page's last request then still leaves is a race with the browser's end,
-        # so the test reads the order of what the build and the browser said, and checks whatever did reach the server.
+        # The last request can race shutdown, so check the order of browser events too.
         page = script_page(
             'addEventListener("pagehide", function () { fetch("/bye", { keepalive: true }); });'
             ' document.getElementById("content").textContent = "x".repeat(2 * 1024 * 1024);'
@@ -984,7 +990,7 @@ class BrowserBuildFailureTests(BrowserTestCase):
 
     def test_a_page_over_the_size_limit_fails_as_it_does_under_a_plain_fetch(self) -> None:
         def stream(handler: BaseHTTPRequestHandler) -> None:
-            # No Content-Length, as for a page that a server makes as it goes.
+            """Stream a large HTML document without a Content-Length header."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -1023,7 +1029,7 @@ class BrowserBuildFailureTests(BrowserTestCase):
 
     def test_a_page_that_is_not_ready_in_time_fails_as_a_slow_response_does(self) -> None:
         never_answers = self.never_answers()
-        # Its own time stands still while this request is open, so only the wall clock ends the wait.
+        # The open request stops virtual time, leaving only the wall clock timeout.
         keeps_a_request_open = script_page('fetch("/hang");')
         routes: dict[str, Route] = {
             "/slow": never_answers,
@@ -1051,7 +1057,7 @@ class BrowserBuildFailureTests(BrowserTestCase):
             RecordingServer({"/page": (200, HTML, page)}) as server,
             tempfile.TemporaryDirectory() as temp_dir,
         ):
-            # The timeout runs from the start of the browser, so a slow start must leave time for the wait.
+            # Slow startup consumes part of the timeout before the selector wait begins.
             hook_environment = self.startup_hook_environment(
                 Path(temp_dir), SLOW_START_HOOK + TWENTY_SECOND_TIMEOUT_HOOK
             )
@@ -1265,12 +1271,16 @@ class BrowserBuildFailureTests(BrowserTestCase):
 
 
 class BrowserCleanupTests(BrowserTestCase):
-    """No browser process and no folder of the run is left, however the run ends."""
+    """Check that all builds remove temporary folders and stop the browser."""
 
     def run_in_clean_folder(
         self, url: str, *, hook: str | None = None
     ) -> tuple[subprocess.CompletedProcess[str], Path]:
-        """Run build --browser with the temporary folder set to a new one, and return the result and its root."""
+        """Run a browser build with an isolated temporary directory.
+
+        Returns:
+            tuple[subprocess.CompletedProcess[str], Path]: Command result and test root.
+        """
         root = self.new_test_root()
         environment = self.temp_environment(root)
         if hook is not None:
@@ -1364,7 +1374,11 @@ class BrowserCleanupTests(BrowserTestCase):
 
 
 def script_page(script: str) -> bytes:
-    """Return a page whose body is empty until the script makes its content."""
+    """Create a fixture that depends on JavaScript for its content.
+
+    Returns:
+        bytes: An HTML page with an empty main element and the supplied script.
+    """
     return (
         '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
         f'<body><main id="content"></main><script>{script}</script></body></html>'
@@ -1372,9 +1386,14 @@ def script_page(script: str) -> bytes:
 
 
 def malformed_content_length(page: bytes) -> Route:
-    """Return a route that answers with a Content-Length that is not a number, so that a reader goes on to the end of the connection."""
+    """Exercise reading a response until the server closes the connection.
+
+    Returns:
+        Route: A handler that serves the page with a nonnumeric Content-Length.
+    """
 
     def route(handler: BaseHTTPRequestHandler) -> None:
+        """Send the malformed header and close the connection after the body."""
         handler.send_response(200)
         handler.send_header("Content-Type", "text/html")
         handler.send_header("Content-Length", "abc")
@@ -1386,7 +1405,11 @@ def malformed_content_length(page: bytes) -> Route:
 
 
 def unused_port() -> int:
-    """Return a port that nothing listens on."""
+    """Reserve and release a loopback port for a connection failure test.
+
+    Returns:
+        int: The port assigned to the temporary probe socket.
+    """
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return int(probe.getsockname()[1])

@@ -1,4 +1,4 @@
-"""Remote page retrieval for site2md."""
+"""Fetch HTML and enforce the request and response limits of a remote build."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ ALLOWED_MEDIA_TYPES = {"text/html", "application/xhtml+xml"}
 
 
 class RemoteFetchError(RuntimeError):
-    """Raised when a remote page cannot be safely fetched."""
+    """Report that a remote page could not be fetched safely."""
 
     def __init__(
         self,
@@ -37,6 +37,14 @@ class RemoteFetchError(RuntimeError):
         reached_limit: Literal["page", "aggregate"] | None = None,
         policy_rejection: Literal["origin", "robots"] | None = None,
     ) -> None:
+        """Record a failed fetch and any budget or policy that stopped it.
+
+        Args:
+            message: Reason for the failure.
+            bytes_received: Total body bytes already consumed.
+            reached_limit: Exceeded size limit, if any.
+            policy_rejection: Traversal rule that rejected the request, if any.
+        """
         super().__init__(message)
         self.bytes_received = bytes_received
         self.reached_limit = reached_limit
@@ -44,11 +52,11 @@ class RemoteFetchError(RuntimeError):
 
 
 class InvalidSelectorError(ValueError):
-    """Raised when the browser doesn't accept a selector that the caller gave."""
+    """Report a CSS selector that the browser rejected."""
 
 
 class BrowserCleanupError(RuntimeError):
-    """Raised when the folder that a browser used can't be removed."""
+    """Report a browser workspace that could not be removed."""
 
 
 @dataclass
@@ -66,7 +74,16 @@ class TraversalRequestPolicy:
         entry_url: str,
         robots: urllib.robotparser.RobotFileParser,
     ) -> TraversalRequestPolicy:
-        """Create the concrete request policy for one traversal origin."""
+        """Create the concrete request policy for one traversal origin.
+
+        Args:
+            entry_url: Final URL of the entry page.
+            robots: Parsed robots.txt for the entry origin.
+
+        Returns:
+            TraversalRequestPolicy: The origin and robots rules with the required interval between
+                requests.
+        """
         return cls(
             origin=url_origin(entry_url),
             robots=robots,
@@ -74,7 +91,14 @@ class TraversalRequestPolicy:
         )
 
     def prepare_request(self, url: str) -> None:
-        """Reject an out-of-policy URL and pace an accepted network request."""
+        """Check a child URL and wait for the required request interval.
+
+        Args:
+            url: Next page or redirect target.
+
+        Raises:
+            RemoteFetchError: If the URL leaves the entry origin or robots.txt disallows it.
+        """
         if url_origin(url) != self.origin:
             raise RemoteFetchError(
                 f"Child redirect left the traversal origin: {url}.",
@@ -93,7 +117,7 @@ class TraversalRequestPolicy:
 
     def finish_request(self) -> None:
         """Start the next delay now that a response or failure has arrived."""
-        # The server has logged a request before its response arrives, so it never sees a shorter gap.
+        # Timing from the response keeps the server's observed gap above the minimum.
         self.last_response_at = time.perf_counter()
 
 
@@ -106,7 +130,14 @@ class ResponseAccounting:
     bytes_received: int = 0
 
     def check_declared_size(self, headers: HTTPMessage | Message[str, str]) -> None:
-        """Raise RemoteFetchError when the Content-Length is malformed or over what may still be read."""
+        """Check the declared length against both remaining limits.
+
+        Args:
+            headers: Headers of the next response.
+
+        Raises:
+            RemoteFetchError: If Content-Length is malformed or exceeds the available bytes.
+        """
         declared_size = headers.get("Content-Length")
         if declared_size is None:
             return
@@ -122,7 +153,14 @@ class ResponseAccounting:
             raise self._limit_error(reached_limit, declared_size=content_length)
 
     def check_whole_response(self, size: int) -> None:
-        """Count a response that was read elsewhere, and raise RemoteFetchError when it is over the page limit."""
+        """Account for a response body read by another client.
+
+        Args:
+            size: Number of response bytes.
+
+        Raises:
+            RemoteFetchError: If the body exceeds the page limit.
+        """
         self.bytes_received += size
         if size > self.page_max_bytes:
             raise self._limit_error("page")
@@ -133,7 +171,20 @@ class ResponseAccounting:
         headers: HTTPMessage | Message[str, str],
         output: IO[bytes] | None = None,
     ) -> bytes:
-        """Read, count and return one response body, also writing it to the output as it arrives."""
+        """Count response bytes while streaming the body to an optional output.
+
+        Args:
+            response: Binary response stream.
+            headers: Response headers used to check the declared size.
+            output: Destination for chunks within the permitted size.
+
+        Returns:
+            bytes: The complete response body in wire order.
+
+        Raises:
+            RemoteFetchError: If the length is malformed or the response exceeds either limit.
+            OSError: If reading the response or writing a chunk fails.
+        """
         self.check_declared_size(headers)
         max_bytes, reached_limit = self._limit()
 
@@ -153,7 +204,12 @@ class ResponseAccounting:
         return b"".join(chunks)
 
     def _limit(self) -> tuple[int, Literal["page", "aggregate"]]:
-        """Return how many bytes the next response may have, and which limit that is."""
+        """Find the stricter limit for the next response.
+
+        Returns:
+            tuple[int, Literal["page", "aggregate"]]: The available bytes and the budget that sets
+                that limit.
+        """
         if self.aggregate_max_bytes is not None:
             remaining = self.aggregate_max_bytes - self.bytes_received
             if remaining <= self.page_max_bytes:
@@ -166,7 +222,15 @@ class ResponseAccounting:
         *,
         declared_size: int | None = None,
     ) -> RemoteFetchError:
-        """Describe the response limit that stopped this redirect chain."""
+        """Describe the response limit that stopped this redirect chain.
+
+        Args:
+            reached_limit: Budget exceeded by the response.
+            declared_size: Advertised length, or None if the failure occurred during reading.
+
+        Returns:
+            RemoteFetchError: An error with the limit and the bytes consumed so far.
+        """
         if reached_limit == "aggregate":
             if declared_size is None:
                 message = "Response exceeded the aggregate content budget."
@@ -188,13 +252,13 @@ class ResponseAccounting:
 
 @dataclass(frozen=True)
 class RemotePage:
-    """An HTML document and the final URL from which it was fetched."""
+    """Keep the fetched HTML with its final URL and response metadata."""
 
     content_path: Path
     source_url: str
     encoding: str | None
     body_bytes: int
-    # The bytes stored at content_path. Reading a file back right after writing it is slow on Windows.
+    # Keep the saved bytes because reading a freshly written file is slow on Windows.
     content: bytes
 
 
@@ -208,6 +272,13 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         request_policy: TraversalRequestPolicy | None = None,
         content_path: Path | None = None,
     ) -> None:
+        """Share response accounting and traversal rules across redirects.
+
+        Args:
+            accounting: Byte counters and limits for the redirect chain.
+            request_policy: Optional rules for child requests.
+            content_path: Optional file to retain the latest response body.
+        """
         super().__init__()
         self.accounting = accounting
         self.request_policy = request_policy
@@ -222,6 +293,23 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         headers: HTTPMessage,
         newurl: str,
     ) -> urllib.request.Request | None:
+        """Account for the redirect body and check the next request.
+
+        Args:
+            req: Request that produced the redirect.
+            fp: Stream containing the redirect body.
+            code: HTTP redirect status.
+            msg: Reason phrase sent by the server.
+            headers: Headers including any declared length.
+            newurl: Proposed redirect destination.
+
+        Returns:
+            urllib.request.Request | None: The follow-up request, or None if urllib declines the
+                redirect.
+
+        Raises:
+            RemoteFetchError: If a limit, HTTPS downgrade or traversal rule blocks the request.
+        """
         if self.content_path is None:
             self.accounting.read(fp, headers)
         else:
@@ -246,6 +334,23 @@ class _RobotsRedirectHandler(_SafeRedirectHandler):
         headers: HTTPMessage,
         newurl: str,
     ) -> urllib.request.Request | None:
+        """Check that the robots.txt budget permits another request.
+
+        Args:
+            req: Request that produced the redirect.
+            fp: Stream containing the redirect body.
+            code: HTTP redirect status.
+            msg: Reason phrase sent by the server.
+            headers: Headers including any declared length.
+            newurl: Proposed redirect destination.
+
+        Returns:
+            urllib.request.Request | None: The follow-up request, or None if urllib declines the
+                redirect.
+
+        Raises:
+            RemoteFetchError: If the redirect is unsafe or leaves no bytes for robots.txt.
+        """
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if self.accounting.bytes_received >= ROBOTS_MAX_BYTES:
             raise RemoteFetchError(
@@ -266,10 +371,18 @@ class _SharedHTTPSHandler(urllib.request.HTTPSHandler):
     _default: urllib.request.HTTPSHandler | None = None
 
     def __init__(self) -> None:
-        # Not HTTPSHandler.__init__, which is what loads the certificates.
+        """Defer loading certificates until the first HTTPS request."""
         urllib.request.AbstractHTTPHandler.__init__(self)
 
     def https_open(self, req: urllib.request.Request) -> HTTPResponse:
+        """Open a request with the shared HTTPS handler.
+
+        Args:
+            req: Request prepared by urllib.
+
+        Returns:
+            HTTPResponse: An open response for the caller to read and close.
+        """
         if _SharedHTTPSHandler._default is None:
             _SharedHTTPSHandler._default = urllib.request.HTTPSHandler()
         return _SharedHTTPSHandler._default.https_open(req)
@@ -283,7 +396,22 @@ def _fetch_page(
     content_path: Path,
     request_policy: TraversalRequestPolicy | None,
 ) -> RemotePage:
-    """Fetch one HTML document without following links from its content."""
+    """Fetch one HTML document without following links from its content.
+
+    Args:
+        url: Page URL to request.
+        max_page_size_mib: Maximum response size in mebibytes.
+        max_body_bytes: Remaining byte budget across redirects, or None for a per-response limit
+            only.
+        content_path: Location for the retrieved HTML.
+        request_policy: Origin, robots and delay rules for child requests, if applicable.
+
+    Returns:
+        RemotePage: The final HTML response, its location and total bytes across redirects.
+
+    Raises:
+        RemoteFetchError: If the request fails or the response violates a fetch rule.
+    """
     page_max_bytes = max_page_size_mib * BYTES_PER_MIB
     accounting = ResponseAccounting(page_max_bytes, max_body_bytes)
 
@@ -336,7 +464,14 @@ def _fetch_page(
 
 
 def _request_delay(policy: urllib.robotparser.RobotFileParser) -> float:
-    """Return the greatest applicable publisher-aware child request delay."""
+    """Combine the publisher's crawl delay and request rate.
+
+    Args:
+        policy: Parsed robots.txt for this traversal.
+
+    Returns:
+        float: Seconds to wait between requests, with a minimum of one second.
+    """
     crawl_delay = policy.crawl_delay(USER_AGENT) or policy.crawl_delay("*") or 0
     request_rate = policy.request_rate(USER_AGENT) or policy.request_rate("*")
     rate_delay = 0.0
@@ -346,14 +481,30 @@ def _request_delay(policy: urllib.robotparser.RobotFileParser) -> float:
 
 
 def unavailable_response(reason: object, *, bytes_received: int = 0) -> RemoteFetchError:
-    """Return the error for a response that can't be read, with the reason."""
+    """Describe a malformed or unavailable response.
+
+    Args:
+        reason: Cause of the failed read.
+        bytes_received: Body bytes already consumed.
+
+    Returns:
+        RemoteFetchError: A fetch failure carrying the cause and byte count.
+    """
     return RemoteFetchError(
         f"Malformed or unavailable response: {reason}", bytes_received=bytes_received
     )
 
 
 def check_final_response(status: int, headers: HTTPMessage | Message[str, str]) -> None:
-    """Raise RemoteFetchError unless a final response succeeded and is an HTML document."""
+    """Validate the status and media type of the final response.
+
+    Args:
+        status: HTTP status code.
+        headers: Response headers containing the media type.
+
+    Raises:
+        RemoteFetchError: If the request failed or the response is neither HTML nor XHTML.
+    """
     if not 200 <= status < 300:
         raise RemoteFetchError(f"Final response returned HTTP {status}.")
     content_type = headers.get_content_type().lower()
@@ -364,13 +515,28 @@ def check_final_response(status: int, headers: HTTPMessage | Message[str, str]) 
 
 
 def check_has_content(size: int) -> None:
-    """Raise RemoteFetchError for a final response whose body has no bytes."""
+    """Check that the final HTML response contains data.
+
+    Args:
+        size: Number of bytes in the body.
+
+    Raises:
+        RemoteFetchError: If the body is empty.
+    """
     if size == 0:
         raise RemoteFetchError("Final HTML response body is empty.")
 
 
 def check_no_downgrade(old_url: str, new_url: str) -> None:
-    """Raise RemoteFetchError for a move from an HTTPS address to an HTTP one."""
+    """Check that a redirect preserves HTTPS.
+
+    Args:
+        old_url: URL that produced the redirect.
+        new_url: Proposed destination.
+
+    Raises:
+        RemoteFetchError: If an HTTPS page redirects to HTTP.
+    """
     old_scheme = urllib.parse.urlsplit(old_url).scheme.lower()
     new_scheme = urllib.parse.urlsplit(new_url).scheme.lower()
     if old_scheme == "https" and new_scheme == "http":
@@ -378,13 +544,18 @@ def check_no_downgrade(old_url: str, new_url: str) -> None:
 
 
 def check_not_intermediate_page(requested_url: str, page: RemotePage) -> None:
-    """Raise RemoteFetchError when the page is an intermediate page that a redirect put in front of the requested one.
+    """Detect redirects to sign-in, consent and browser checks.
 
-    A sign-in, a consent page or a browser check keeps the address that it sends the browser back to
-    in its query. The page is one when a parameter of its final URL holds, percent-decoded, the
-    requested URL, or the requested URL's path with its query.
+    These pages often carry a return URL or path in a query parameter.
+
+    Args:
+        requested_url: Original destination before redirects.
+        page: Final response received after redirects.
+
+    Raises:
+        RemoteFetchError: If a query parameter points back to the requested page.
     """
-    # shortcut: a sign-in that returns to no address isn't recognised, and a real page that also names the requested address is refused.
+    # This heuristic can miss sign-ins or reject real pages that name the requested URL.
     requested = urllib.parse.urldefrag(requested_url).url
     if requested == urllib.parse.urldefrag(page.source_url).url:
         return
@@ -408,7 +579,24 @@ def fetch_remote(
     content_path: Path | None = None,
     request_policy: TraversalRequestPolicy | None = None,
 ) -> RemotePage:
-    """Fetch remote content using the selected implemented mode."""
+    """Fetch a single page for a remote build.
+
+    Args:
+        url: HTTP or HTTPS page to fetch.
+        mode: Remote build mode that requested this page.
+        max_page_size_mib: Maximum response size in mebibytes.
+        max_body_bytes: Remaining byte budget across redirects, or None for a per-response limit
+            only.
+        content_path: Output file, or None to create a temporary workspace.
+        request_policy: Origin, robots and delay rules for child requests, if applicable.
+
+    Returns:
+        RemotePage: The saved HTML and final response metadata.
+
+    Raises:
+        ValueError: If the requested mode is unsupported.
+        RemoteFetchError: If retrieval fails or violates the supplied policy or limits.
+    """
     owns_workspace = content_path is None
     if content_path is None:
         content_path = Path(tempfile.mkdtemp(prefix="site2md_page_")) / "page.html"
@@ -431,7 +619,15 @@ def fetch_remote(
 def fetch_robots_policy(
     entry_url: str,
 ) -> tuple[urllib.robotparser.RobotFileParser | None, str | None]:
-    """Fetch one robots policy within a shared redirect-chain body budget."""
+    """Fetch one robots policy within a shared redirect-chain body budget.
+
+    Args:
+        entry_url: Entry URL whose origin supplies robots.txt.
+
+    Returns:
+        tuple[urllib.robotparser.RobotFileParser | None, str | None]: The policy and no warning,
+            or None and the reason traversal must stop.
+    """
     parsed = urllib.parse.urlsplit(entry_url)
     robots_url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
     accounting = ResponseAccounting(ROBOTS_MAX_BYTES, ROBOTS_MAX_BYTES)
@@ -461,7 +657,18 @@ def fetch_robots_policy(
 
 
 def url_origin(url: str) -> tuple[str, str, int]:
-    """Return the normalized scheme, host, and effective port for one URL."""
+    """Identify the origin used to check a traversal target.
+
+    Args:
+        url: Absolute URL to inspect.
+
+    Returns:
+        tuple[str, str, int]: Lowercase scheme, lowercase hostname and effective port.
+
+    Raises:
+        RemoteFetchError: If the URL lacks an HTTP(S) scheme or hostname.
+        ValueError: If the address or port is malformed.
+    """
     parsed = urllib.parse.urlsplit(url)
     scheme = parsed.scheme.lower()
     if scheme not in {"http", "https"} or parsed.hostname is None:

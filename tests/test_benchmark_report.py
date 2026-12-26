@@ -1,4 +1,4 @@
-"""Tests for rendering the benchmark results into BENCHMARKS.md."""
+"""Test how benchmark results appear in BENCHMARKS.md."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ class RenderResultsTests(unittest.TestCase):
 
 
 class RenderCrawlColumnsTests(unittest.TestCase):
-    """Check the crawl columns: the output check, the extra pages, the shortest gap and the lines."""
+    """Check crawl output, extra pages, the shortest gap and line counts."""
 
     def test_a_row_shows_whether_the_crawl_matched_how_many_extra_pages_and_the_gap(self) -> None:
         table = render_results([make_tool("site2md")], {"site2md": make_result(crawl=make_crawl())})

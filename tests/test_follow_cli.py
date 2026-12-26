@@ -1,4 +1,4 @@
-"""Installed-command acceptance tests for one-hop follow mode."""
+"""Exercise one-hop follow mode through the installed command."""
 
 from __future__ import annotations
 
@@ -156,6 +156,7 @@ class FollowModeCliTests(InstalledCliTestCase):
         entry = b'<html><body><a href="/large">Large</a><a href="/later">Later</a></body></html>'
 
         def stream_large(handler: BaseHTTPRequestHandler) -> None:
+            """Stream an oversized page without advertising its length."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -232,6 +233,7 @@ class FollowModeCliTests(InstalledCliTestCase):
         )
 
         def stream_over_page_limit(handler: BaseHTTPRequestHandler) -> None:
+            """Stream an oversized page without advertising its length."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -367,6 +369,7 @@ class FollowModeCliTests(InstalledCliTestCase):
         request_times: list[float] = []
 
         def child(handler: BaseHTTPRequestHandler) -> None:
+            """Record the request time before serving the child page."""
             request_times.append(time.perf_counter())
             body = b"<html><body>allowed</body></html>"
             handler.send_response(200)
@@ -414,6 +417,7 @@ Request-rate: 2/3
         request_times: list[float] = []
 
         def child(handler: BaseHTTPRequestHandler) -> None:
+            """Record the request time before serving the child page."""
             request_times.append(time.perf_counter())
             body = b"<html><body>allowed</body></html>"
             handler.send_response(200)
@@ -495,7 +499,15 @@ Request-rate: 2/3
         hop_body = b"x" * (700 * 1024)
 
         def redirect(location: str) -> Callable[[BaseHTTPRequestHandler], None]:
+            """Build a timed redirect for one hop.
+
+            Returns:
+                Callable[[BaseHTTPRequestHandler], None]: A handler that records the request time
+                    and redirects to the given location.
+            """
+
             def respond(handler: BaseHTTPRequestHandler) -> None:
+                """Record the request time and send the redirect with its body."""
                 request_times.append(time.perf_counter())
                 handler.send_response(302)
                 handler.send_header("Location", location)
@@ -547,6 +559,7 @@ Request-rate: 2/3
         entry = b'<html><body><a href="/redirect">Redirect</a></body></html>'
 
         def oversized_redirect(handler: BaseHTTPRequestHandler) -> None:
+            """Send a redirect with an oversized body and no Content-Length."""
             handler.send_response(302)
             handler.send_header("Location", "/final")
             handler.end_headers()
@@ -693,6 +706,7 @@ Request-rate: 2/3
         entry = b'<html><body><a href="/good">Good</a><a href="/large">Large</a></body></html>'
 
         def stream_large(handler: BaseHTTPRequestHandler) -> None:
+            """Stream an oversized page without advertising its length."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -759,6 +773,7 @@ Request-rate: 2/3
 
     def test_keep_temp_retains_index_for_fatal_partial_entry_retrieval(self) -> None:
         def stream_entry(handler: BaseHTTPRequestHandler) -> None:
+            """Stream an oversized entry page until the client closes the connection."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()

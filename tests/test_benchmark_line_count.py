@@ -1,4 +1,4 @@
-"""Tests for the benchmark's line-counting rules."""
+"""Check how the benchmark counts lines in each solution."""
 
 from __future__ import annotations
 
@@ -26,6 +26,11 @@ class CountLinesTests(unittest.TestCase):
 
     def test_python_is_counted_after_formatting(self) -> None:
         def split_statements(source: str) -> str:
+            """Simulate a formatter that splits statements onto separate lines.
+
+            Returns:
+                str: Python source with each semicolon-separated statement on its own line.
+            """
             return source.replace("; ", "\n")
 
         count = count_lines("a = 1; b = 2; c = 3\n", "python", format_python=split_statements)
@@ -92,7 +97,11 @@ class RuffFormattingTests(unittest.TestCase):
 
 
 def _unformatted(source: str) -> str:
-    """Stand in for the formatter when a test is not about formatting."""
+    """Skip formatting while checking line counts.
+
+    Returns:
+        str: The input source unchanged.
+    """
     return source
 
 

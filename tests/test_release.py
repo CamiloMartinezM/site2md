@@ -1,4 +1,4 @@
-"""Installed release metadata tests for site2md."""
+"""Check the metadata and CLI of the installed site2md release."""
 
 from __future__ import annotations
 

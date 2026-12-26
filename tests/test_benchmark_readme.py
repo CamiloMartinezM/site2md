@@ -1,4 +1,4 @@
-"""Tests for the parts of the README that come from the benchmark results."""
+"""Check the README sections generated from benchmark results."""
 
 from __future__ import annotations
 

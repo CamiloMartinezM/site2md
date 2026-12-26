@@ -1,4 +1,4 @@
-"""Tests for the SVG charts that the README shows."""
+"""Check the SVG charts displayed in the README."""
 
 from __future__ import annotations
 
@@ -10,8 +10,7 @@ from benchmarks.chart import render_chart
 from tests.benchmark_test_support import make_result, make_tool
 
 SVG = "{http://www.w3.org/2000/svg}"
-# Blue for install size and orange for time. The dataviz skill's validator passes each pair on GitHub's
-# page colours (CVD ΔE 25 or more, contrast 3:1 or more): light on #ffffff, dark on #0d1117.
+# Each pair meets CVD ΔE ≥ 25 and contrast ≥ 3:1 on GitHub's light and dark backgrounds.
 SIZE_COLOURS: dict[ChartTheme, str] = {"light": "#2A78D6", "dark": "#3987E5"}
 TIME_COLOURS: dict[ChartTheme, str] = {"light": "#EB6834", "dark": "#D95926"}
 THEMES: tuple[ChartTheme, ...] = ("light", "dark")
@@ -224,34 +223,58 @@ class RenderChartTests(unittest.TestCase):
 
 
 def _rows(chart: str) -> list[ET.Element]:
-    """Return the group of each tool's row, from the top down."""
+    """Collect the tool rows in a chart.
+
+    Returns:
+        list[ET.Element]: SVG groups ordered from top to bottom.
+    """
     return ET.fromstring(chart).findall(f".//{SVG}g[@class='row']")
 
 
 def _bars(row: ET.Element) -> list[ET.Element]:
-    """Return a row's bars: install size first, then time."""
+    """Find the bars in one tool row.
+
+    Returns:
+        list[ET.Element]: The install size bar followed by the time bar.
+    """
     return list(row.iter(f"{SVG}rect"))
 
 
 def _name_element(row: ET.Element) -> ET.Element:
-    """Return the label of a row's tool, which sits to the left of the bars."""
+    """Find the text element to the left of the bars.
+
+    Returns:
+        ET.Element: The SVG label identifying the tool.
+    """
     name = row.find(f"{SVG}text[@text-anchor='end']")
     assert name is not None
     return name
 
 
 def _name(row: ET.Element) -> str:
-    """Return the name of a row's tool."""
+    """Read the tool label for a row.
+
+    Returns:
+        str: The tool name, or an empty string for a blank label.
+    """
     return _name_element(row).text or ""
 
 
 def _values(row: ET.Element) -> list[str]:
-    """Return the labels at the ends of a row's bars, install size first."""
+    """Read the labels at the ends of the bars.
+
+    Returns:
+        list[str]: The install size and time labels, in that order.
+    """
     return [text.text or "" for text in row.iter(f"{SVG}text") if text.get("text-anchor") != "end"]
 
 
 def _texts(chart: str) -> list[str]:
-    """Return the text of every label in an SVG chart, in document order."""
+    """Collect all chart labels.
+
+    Returns:
+        list[str]: Label text in SVG document order.
+    """
     return [element.text or "" for element in ET.fromstring(chart).iter(f"{SVG}text")]
 
 

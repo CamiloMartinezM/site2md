@@ -1,4 +1,4 @@
-"""Tests for the catalog of benchmark tool definitions and counting their solutions."""
+"""Test how the benchmark catalog loads tool definitions and counts solution lines."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ class ToolDirectoryTestCase(unittest.TestCase):
     """Provide a temporary tool folder that tests fill with files."""
 
     def setUp(self) -> None:
+        """Create a temporary folder for an example tool definition."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name) / "example"
@@ -100,6 +101,14 @@ class CountSolutionTests(ToolDirectoryTestCase):
 
     def test_a_python_file_that_the_formatter_rejects_is_reported_with_its_name(self) -> None:
         def reject(source: str) -> str:
+            """Simulate a formatter rejecting invalid syntax.
+
+            Returns:
+                str: The formatter would return source on success. This stub always raises.
+
+            Raises:
+                ValueError: The fixture contains invalid Python.
+            """
             raise ValueError("ruff could not format the source: invalid syntax")
 
         self.write("solution.py", "def (:\n")
@@ -206,7 +215,11 @@ class CommittedToolsTests(unittest.TestCase):
 
 
 def _unformatted(source: str) -> str:
-    """Stand in for the formatter, since these files are already formatted."""
+    """Skip formatting while checking line counts.
+
+    Returns:
+        str: The input source unchanged.
+    """
     return source
 
 

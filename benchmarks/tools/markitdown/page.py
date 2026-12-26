@@ -1,3 +1,5 @@
+"""Read country records from MarkItDown's conversion of the local page."""
+
 from __future__ import annotations
 
 import json

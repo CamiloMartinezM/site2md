@@ -1,4 +1,4 @@
-"""Installed-command tests of build --extract, which converts and extracts in one process."""
+"""Test conversion and extraction in a single build --extract invocation."""
 
 from __future__ import annotations
 
@@ -85,14 +85,22 @@ class BuildExtractTests(InstalledCliTestCase):
 
     @staticmethod
     def write_pages(root: Path, *, html: str = COUNTRIES_PAGE) -> Path:
-        """Write a one-page local folder."""
+        """Write the HTML fixture as a local page.
+
+        Returns:
+            Path: The directory containing index.html.
+        """
         pages = root / "pages"
         pages.mkdir()
         (pages / "index.html").write_text(html, encoding="utf-8")
         return pages
 
     def extract_saved(self, saved: Path, *options: object) -> subprocess.CompletedProcess[bytes]:
-        """Run site2md extract on a saved Markdown file and check that it succeeded."""
+        """Verify a separate extraction from the saved Markdown succeeds.
+
+        Returns:
+            subprocess.CompletedProcess[bytes]: The command result with the original output bytes.
+        """
         separate = self.run_site2md_bytes("extract", COUNTRIES_ID, saved, *options)
         self.assertEqual(separate.returncode, 0, separate.stderr.decode())
         return separate
@@ -101,7 +109,7 @@ class BuildExtractTests(InstalledCliTestCase):
         self, built: subprocess.CompletedProcess[bytes], saved: Path
     ) -> None:
         """Assert that the failure message says where the converted document was kept."""
-        # The whole line: the success line before it also names the file, and a long path must not wrap.
+        # Check the whole line because the success message also names the file.
         expected = (
             f"Error: The converted document is kept at '{saved}'. "
             "Rerun site2md extract on it once the problem is fixed."

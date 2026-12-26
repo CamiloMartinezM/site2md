@@ -32,7 +32,7 @@ def main() -> None:
             "site2md",
             "--collect-data",
             "site2md",
-            # Both import modules by name at run time: Extractor entry points and the CLI's command paths.
+            # Extractor entry points and CLI commands import modules by name at runtime.
             "--collect-submodules",
             "site2md",
             # marko imports its gfm extension by name, so extraction fails without it.

@@ -18,7 +18,7 @@ Whenever possible, a module reads top to bottom in this order:
 7. Public functions.
 8. The `if __name__ == "__main__":` block, if there is one.
 
-Don't interleave the groups. For example, `src/site2md/downloader.py` currently alternates between private and public functions:
+Keep private helpers together. Avoid alternating between private and public functions like this:
 
 ```python
 def _fetch_page(...) -> RemotePage: ...
@@ -135,8 +135,9 @@ Fix every error rather than silencing it (rule 3). A narrow run can miss errors:
 
 ### Docstrings and comments
 
-- **Every module, public class and public function has a docstring.** It is one line in the imperative mood ("Return …", "Build …"). Add detail only when the behaviour isn't clear from the signature.
+- **Every module, class and function has a docstring.** Start with a one-line summary in the imperative mood ("Return …", "Build …"). Document arguments and exceptions where they clarify the contract.
   - Test methods are the exception: their names describe the behaviour they check.
+- For functions that return a value, start the `Returns:` entry with the exact return annotation followed by a colon and a description, e.g. `list[str | None]: Release URLs in site order.` This lets Pylance display the type in hovers.
 - **Comments explain why, not what.** Keep them to one line, and don't commit commented-out code.
 
 ### Console output

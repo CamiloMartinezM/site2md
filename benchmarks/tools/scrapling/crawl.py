@@ -1,3 +1,5 @@
+"""Crawl the local benchmark site with Scrapling."""
+
 from __future__ import annotations
 
 import sys  # 127.0.0.1-only
@@ -7,6 +9,8 @@ from scrapling.spiders import LinkExtractor, Request, Response, Spider
 
 
 class Countries(Spider):
+    """Collect country records while visiting each local page at most once."""
+
     name = "countries"
 
     def __init__(self, url: str) -> None:
@@ -22,6 +26,15 @@ class Countries(Spider):
     async def parse(
         self, response: Response
     ) -> AsyncGenerator[dict[str, str | int | float | None] | Request, None]:
+        """Read a page and queue its unseen links within the crawl limits.
+
+        Args:
+            response: The page returned by the local benchmark server.
+
+        Returns:
+            AsyncGenerator[dict[str, str | int | float | None] | Request, None]: Country records
+                and follow-up requests.
+        """
         for country in response.css(".country"):
             yield {
                 "name": country.css(".country-name")[0].get_all_text(strip=True),

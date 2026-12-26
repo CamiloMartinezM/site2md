@@ -37,7 +37,7 @@ BROWSER_SWITCHES = (
     "--no-default-browser-check",
     # Without it, Edge on Windows hands over to a second process and exits.
     "--edge-skip-compat-layer-relaunch",
-    # Chrome 154 upgrades http:// to https and falls back, so the page isn't requested as given and the fallback looks like a downgrade.
+    # Chrome 154 can upgrade HTTP and then fall back, which looks like an HTTPS downgrade.
     "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
 )
 _READ_SIZE = 64 * 1024
@@ -47,14 +47,14 @@ _SELECTOR_POLL_SECONDS = 0.05
 _CLOSE_SECONDS = 5
 _REMOVE_ATTEMPTS = 20
 _REASON_LENGTH = 300
-# The address, the doctype and the markup of the document as it stands, which the page's scripts have changed.
+# Capture the final URL, doctype and DOM after page scripts have run.
 _READ_DOCUMENT = (
     "[document.location.href, (document.doctype ? "
     "'<!DOCTYPE ' + document.doctype.name + '>\\n' : '')"
     " + document.documentElement.outerHTML]"
 )
 _DOCUMENT_REQUESTS = [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}]
-# Every request of the browser, also those that no page's session reaches, such as a service worker's script.
+# Include requests outside page sessions, such as service worker scripts.
 _HTTP_REQUESTS = [{"urlPattern": "http://*"}, {"urlPattern": "https://*"}]
 # Workers outlive the page that started them, so closing the page doesn't end them.
 _WORKER_TARGET_TYPES = ("service_worker", "shared_worker")
@@ -63,23 +63,36 @@ _AUTO_ATTACH = {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": T
 
 
 class _PipeClosed(RuntimeError):
-    """Raised when the browser has closed its end of the pipe, which means that it has stopped."""
+    """Report that the browser has closed its end of the pipe."""
 
 
 class _ProtocolError(RuntimeError):
-    """Raised when the browser answers a command with an error."""
+    """Report an error returned by a DevTools command."""
 
 
 class _Process:
-    """The browser's process, which can be waited for and killed with its children."""
+    """Manage the browser process and its children."""
 
     def __init__(self, pid: int, popen: subprocess.Popen[bytes] | None) -> None:
+        """Track the browser and its platform-specific process handle.
+
+        Args:
+            pid: Process ID of the browser.
+            popen: Process handle on Windows, or None on POSIX.
+        """
         self._pid = pid
         # Only Windows starts the browser through subprocess. Elsewhere it is started by pid.
         self._popen = popen
 
     def wait(self, timeout: float) -> bool:
-        """Return whether the process has exited, after waiting up to timeout seconds for it."""
+        """Wait for the browser to exit.
+
+        Args:
+            timeout: Maximum number of seconds to wait.
+
+        Returns:
+            bool: True if the browser exited within the timeout.
+        """
         if sys.platform == "win32":
             assert self._popen is not None
             try:
@@ -112,15 +125,21 @@ class _Process:
 
 
 class _Browser:
-    """A running browser, and the two pipes that carry the DevTools protocol to and from it."""
+    """Exchange DevTools messages with a running browser over two pipes."""
 
     def __init__(self, program: str, folder: Path, profile: Path) -> None:
-        # The log is in the build's own folder, never in the profile, which can be a person's.
+        """Start the browser with a log and a pair of DevTools pipes.
+
+        Args:
+            program: Browser executable to launch.
+            folder: Temporary location for the browser log and scratch files.
+            profile: Browser profile directory.
+        """
         self._log_path = folder / "browser.log"
         commands_read, self._commands = os.pipe()
         self._answers, answers_write = os.pipe()
         try:
-            # The browser's own temporary files go in here, so that they are removed with the folder.
+            # Keep browser scratch files in the folder removed after the build.
             temp_folder = folder / "tmp"
             temp_folder.mkdir()
             with self._log_path.open("wb") as log:
@@ -141,13 +160,13 @@ class _Browser:
             os.close(commands_read)
             os.close(answers_write)
         self._messages: queue.Queue[bytes | None] = queue.Queue()
-        # A browser that stops before its first answer never got going, as one that a lock refuses doesn't.
+        # A locked profile can stop the browser before its first reply.
         self.has_answered = False
         self._reader = threading.Thread(target=self._read_answers, daemon=True)
         self._reader.start()
 
     def _read_answers(self) -> None:
-        """Split what the browser writes into messages, which end with a NUL byte, and queue them."""
+        """Queue each NUL-terminated message from the browser."""
         buffer = bytearray()
         try:
             while chunk := os.read(self._answers, _READ_SIZE):
@@ -161,14 +180,32 @@ class _Browser:
         self._messages.put(None)
 
     def send(self, message: DevToolsMessage) -> None:
-        """Send one command."""
+        """Send a command over the DevTools pipe.
+
+        Args:
+            message: Command and parameters to serialize.
+
+        Raises:
+            _PipeClosed: If the browser no longer accepts commands.
+        """
         try:
             os.write(self._commands, json.dumps(message).encode("utf-8") + b"\0")
         except OSError as error:
             raise _PipeClosed from error
 
     def receive(self, deadline: float) -> DevToolsMessage:
-        """Return the next message, or raise TimeoutError when the deadline passes first."""
+        """Wait for the next browser message.
+
+        Args:
+            deadline: Absolute deadline on the monotonic clock.
+
+        Returns:
+            DevToolsMessage: The next decoded event or command reply.
+
+        Raises:
+            TimeoutError: If the deadline expires before the browser responds.
+            _PipeClosed: If the browser closes its output pipe.
+        """
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -184,7 +221,11 @@ class _Browser:
             return message
 
     def stopped_reason(self) -> str:
-        """Return the line that explains why the browser stopped, from what it printed, or an empty string."""
+        """Find a short explanation for an unexpected browser exit.
+
+        Returns:
+            str: The first fatal or nonempty log line, or an empty string if none exists.
+        """
         lines = [
             line.strip()
             for line in self._log_path.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -194,10 +235,10 @@ class _Browser:
         return (fatal or lines or [""])[0][:_REASON_LENGTH]
 
     def close(self) -> None:
-        """End the browser: ask it to close, and kill it if it is still there after a few seconds."""
+        """Request a graceful shutdown and stop the process if it does not exit."""
         with suppress(_PipeClosed):
             self.send({"id": 0, "method": "Browser.close"})
-        # Closing the commands also ends the browser, which is how it finds out that site2md has gone.
+        # Closing the command pipe signals the browser to exit.
         os.close(self._commands)
         if not self._process.wait(_CLOSE_SECONDS):
             self._process.kill()
@@ -208,18 +249,24 @@ class _Browser:
 
 
 class _Page:
-    """One page of the browser, its commands, and what the browser says about the page's own document."""
+    """Coordinate commands and network events for one browser page."""
 
     def __init__(self, browser: _Browser, *, deadline: float) -> None:
+        """Initialize navigation and event tracking for one page.
+
+        Args:
+            browser: Running browser that owns the page.
+            deadline: Absolute deadline on the monotonic clock.
+        """
         self.browser = browser
         self.deadline = deadline
         # The last response that the browser gave for the page's own document.
         self.document_response: DevToolsMessage | None = None
-        # What the browser's events have shown to be wrong, which ends the build as soon as it is known.
+        # Stop the build as soon as a browser event reveals a failure.
         self.failure: RemoteFetchError | None = None
         self.is_time_up = False
         self.is_loading = False
-        # The ids of the requests that the browser has finished loading, and the one of the document that was checked.
+        # Check each document only once, after its request finishes.
         self._finished_request_ids: set[str] = set()
         self._checked_request_id = ""
         self._next_id = 0
@@ -229,13 +276,13 @@ class _Page:
         self._sessions: set[str] = set()
         self._user_agent = ""
         self._main_frame = ""
-        # The address of each request for the page's own document, by the id that the browser gave it.
+        # Track each document request URL so redirects can be checked.
         self._document_request_urls: dict[str, str] = {}
-        # The network ids of the requests for the page's own document, which tell a failed load of it from one of a frame.
+        # Use network IDs to distinguish page failures from frame failures.
         self._document_network_ids: set[str] = set()
 
     def attach(self) -> None:
-        """Attach to the browser's page, and set it up: no downloads, a new User-Agent, and a view of redirects."""
+        """Attach to the page, set the User-Agent, block downloads and track redirects."""
         targets = self.call("Target.getTargets", in_page=False)["targetInfos"]
         pages = [target["targetId"] for target in targets if target["type"] == "page"]
         target_id = (
@@ -256,19 +303,19 @@ class _Page:
         agent = self.call("Browser.getVersion", in_page=False)["userAgent"]
         self._user_agent = f"{agent} {downloader.USER_AGENT}"
         self.call("Network.setUserAgentOverride", userAgent=self._user_agent)
-        # The override covers one target, so every other target that the page opens gets it as it starts.
+        # Apply the override to each new target because it only covers one target.
         self.call("Target.setAutoAttach", **_AUTO_ATTACH)
-        # Only the page's own documents are paused, to refuse an HTTPS-to-HTTP redirect before the http request leaves.
+        # Pause document requests to reject HTTPS downgrades before sending them.
         self.call("Fetch.enable", patterns=_DOCUMENT_REQUESTS)
-        # The browser's own session also sees the requests that the browser makes itself, which have no User-Agent override.
+        # Browser-level requests can bypass the page's User-Agent override.
         self.call("Fetch.enable", in_page=False, patterns=_HTTP_REQUESTS)
 
     def close(self) -> None:
-        """End the page and the workers that outlive it while their sessions can still give the User-Agent."""
+        """Close the page and its workers before releasing their User-Agent settings."""
         if not self._session:
             return
         deadline = time.monotonic() + _CLOSE_SECONDS
-        # A request that starts after the sessions have ended has the browser's own User-Agent, so nothing may start then.
+        # Stop requests before closing sessions so none use the browser's own User-Agent.
         with suppress(_PipeClosed, TimeoutError):
             targets = self._wait_for_answer(
                 self._send("Target.getTargets", {}, session=None), deadline
@@ -288,7 +335,20 @@ class _Page:
                 self._handle(self.browser.receive(deadline))
 
     def call(self, method: str, *, in_page: bool = True, **parameters: object) -> DevToolsMessage:
-        """Send one command and return its result, while handling the events that arrive first."""
+        """Process incoming events while waiting for a command to complete.
+
+        Args:
+            method: DevTools method name.
+            in_page: Target the page session instead of the browser.
+            **parameters: Arguments sent to the DevTools method.
+
+        Returns:
+            DevToolsMessage: The result object returned by the browser.
+
+        Raises:
+            _ProtocolError: If the browser reports a command error.
+            TimeoutError: If the page deadline expires.
+        """
         sent = self._send(method, parameters, session=self._session if in_page else None)
         while True:
             message = self._receive()
@@ -299,7 +359,7 @@ class _Page:
                 return result
 
     def wait_until_time_is_up(self) -> None:
-        """Wait for the end of the page's virtual time budget, which a page that moves on gets again."""
+        """Wait for the virtual time budget to expire, resetting it on navigation."""
         while True:
             # The page's timers run fast, and its clock stands still while a request is under way.
             self.is_time_up = False
@@ -311,18 +371,32 @@ class _Page:
             )
             while not self.is_time_up:
                 self._receive()
-            # A document that came during the budget gets its own: in another process, its time starts stopped.
+            # A new document in another process starts with its virtual clock stopped.
             if not self.is_loading and self.document_response is granted_to:
                 return
 
     def check_selector(self, selector: str) -> None:
-        """Raise InvalidSelectorError unless the browser accepts the selector."""
+        """Ask the browser to validate a selector before navigation.
+
+        Args:
+            selector: CSS selector supplied with --wait-for.
+
+        Raises:
+            InvalidSelectorError: If the browser rejects the selector.
+        """
         result = self.call("Runtime.evaluate", expression=_match_expression(selector))
         if "exceptionDetails" in result:
             raise InvalidSelectorError(f"Invalid wait-for selector: '{selector}'")
 
     def wait_for_element(self, selector: str) -> None:
-        """Wait, in the page's real time, until an element matches the selector."""
+        """Wait in real time until a page element matches the selector.
+
+        Args:
+            selector: CSS selector supplied with --wait-for.
+
+        Raises:
+            RemoteFetchError: If no element matches before the deadline.
+        """
         expression = _match_expression(selector)
         try:
             while not self.call("Runtime.evaluate", expression=expression, returnByValue=True)[
@@ -338,7 +412,14 @@ class _Page:
             ) from None
 
     def check_document(self, *, accounting: ResponseAccounting) -> None:
-        """Wait until the browser has the page's own document, then apply a plain fetch's rules to it."""
+        """Apply the standard response checks to the current document.
+
+        Args:
+            accounting: Byte limits for the page response.
+
+        Raises:
+            RemoteFetchError: If the browser reports no usable HTML response.
+        """
         if self.document_response is None:
             raise downloader.unavailable_response("the browser reported no response.")
         while self.document_response["requestId"] not in self._finished_request_ids:
@@ -353,14 +434,21 @@ class _Page:
         try:
             body = self.call("Network.getResponseBody", requestId=document["requestId"])["body"]
         except _ProtocolError:
-            # The browser has let go of a body that it no longer needs. Only a body that it has and finds empty counts.
+            # A discarded response body gives no evidence that it was empty.
             body = None
         if body is not None:
             downloader.check_has_content(len(body))
         self._checked_request_id = document["requestId"]
 
     def navigation_failure(self, navigation: DevToolsMessage) -> RemoteFetchError:
-        """Describe why a navigation failed, in the words of a plain fetch where it has some."""
+        """Translate a failed navigation into a page retrieval error.
+
+        Args:
+            navigation: Response to the DevTools navigation command.
+
+        Returns:
+            RemoteFetchError: The download refusal or browser-reported failure.
+        """
         if navigation.get("isDownload"):
             return RemoteFetchError(
                 "Final response is a download, which the browser refuses, not a page."
@@ -368,14 +456,29 @@ class _Page:
         return downloader.unavailable_response(navigation["errorText"])
 
     def _listen(self, seconds: float) -> None:
-        """Act on the browser's events for a while, so that a request that waits to be let go doesn't wait for the pause."""
+        """Handle browser events during a short wait so requests can proceed.
+
+        Args:
+            seconds: Number of seconds to listen, bounded by the page deadline.
+        """
         end = min(time.monotonic() + seconds, self.deadline)
         with suppress(TimeoutError):
             while True:
                 self._receive(end)
 
     def _receive(self, deadline: float | None = None) -> DevToolsMessage:
-        """Return the next message, after acting on it, and raise the failure that it shows, if it shows one."""
+        """Process the next event and surface any page failure.
+
+        Args:
+            deadline: Explicit monotonic deadline, or None to use the page deadline.
+
+        Returns:
+            DevToolsMessage: The message after updating page state.
+
+        Raises:
+            RemoteFetchError: If the page reports a retrieval failure.
+            TimeoutError: If no message arrives before the deadline.
+        """
         message = self.browser.receive(self.deadline if deadline is None else deadline)
         self._handle(message)
         if self.failure is not None:
@@ -383,7 +486,16 @@ class _Page:
         return message
 
     def _send(self, method: str, parameters: DevToolsMessage, *, session: str | None) -> int:
-        """Send one command, to the browser or to the session of a target, without waiting for its answer."""
+        """Send a command without waiting for the reply.
+
+        Args:
+            method: DevTools method name.
+            parameters: Method arguments.
+            session: Target session ID, or None to address the browser.
+
+        Returns:
+            int: Command ID used to associate the reply with this request.
+        """
         self._next_id += 1
         message: DevToolsMessage = {"id": self._next_id, "method": method, "params": parameters}
         if session is not None:
@@ -392,13 +504,29 @@ class _Page:
         return self._next_id
 
     def _wait_for_answer(self, sent: int, deadline: float) -> DevToolsMessage:
-        """Return the answer to a command, after acting on the events that arrive first, without raising the page's failure."""
+        """Handle intervening events without propagating a pending page failure.
+
+        Args:
+            sent: Command ID whose reply is expected.
+            deadline: Absolute deadline on the monotonic clock.
+
+        Returns:
+            DevToolsMessage: The entire reply with the matching command ID.
+
+        Raises:
+            TimeoutError: If the deadline expires before the browser responds.
+            _PipeClosed: If the browser closes its output pipe.
+        """
         while (message := self.browser.receive(deadline)).get("id") != sent:
             self._handle(message)
         return message
 
     def _handle(self, message: DevToolsMessage) -> None:
-        """Act on one event of the page, and ignore the rest."""
+        """Update page state for a relevant DevTools event.
+
+        Args:
+            message: Incoming event or command reply.
+        """
         method = message.get("method")
         parameters = message.get("params", {})
         if method == "Page.javascriptDialogOpening":
@@ -435,14 +563,18 @@ class _Page:
             self.is_time_up = True
 
     def _answer_request(self, parameters: DevToolsMessage) -> None:
-        """Let a request for a document go on, unless it moves the page from HTTPS to HTTP."""
+        """Allow a document request unless it downgrades HTTPS to HTTP.
+
+        Args:
+            parameters: Paused request details from the browser.
+        """
         request_id = parameters["requestId"]
         url = parameters["request"]["url"]
         if parameters.get("frameId") == self._main_frame:
             self._document_network_ids.add(parameters.get("networkId", ""))
             earlier = self._document_request_urls.get(parameters.get("redirectedRequestId", ""))
             if earlier is None and self.document_response is not None:
-                # No redirect leads to this request, so the page that the browser is on has started it.
+                # Without a redirect, the current page initiated this request.
                 earlier = self.document_response["response"]["url"]
             self._document_request_urls[request_id] = url
             try:
@@ -459,7 +591,11 @@ class _Page:
         self._send("Fetch.continueRequest", {"requestId": request_id}, session=self._session)
 
     def _give_user_agent(self, parameters: DevToolsMessage) -> None:
-        """Let a request of the browser go on, with the User-Agent that the page's requests have."""
+        """Continue a browser request with the page's User-Agent.
+
+        Args:
+            parameters: Paused request details from the browser.
+        """
         headers = parameters["request"]["headers"]
         command: DevToolsMessage = {"requestId": parameters["requestId"]}
         if headers.get("User-Agent") != self._user_agent:
@@ -473,7 +609,11 @@ class _Page:
         self._send("Fetch.continueRequest", command, session=None)
 
     def _set_up_target(self, session: str) -> None:
-        """Give a target that the page opened the User-Agent and the auto-attach of the page, and let it start."""
+        """Apply the page's User-Agent and attachment rules before resuming a target.
+
+        Args:
+            session: DevTools session ID of the new target.
+        """
         self._sessions.add(session)
         self._send("Network.setUserAgentOverride", {"userAgent": self._user_agent}, session=session)
         self._send("Target.setAutoAttach", _AUTO_ATTACH, session=session)
@@ -481,12 +621,26 @@ class _Page:
 
 
 def _match_expression(selector: str) -> str:
-    """Return the script that tells whether an element matches the selector, and throws if the browser rejects it."""
+    """Build a browser expression to check for a matching element.
+
+    Args:
+        selector: CSS selector supplied with --wait-for.
+
+    Returns:
+        str: JavaScript that tests the quoted selector against the current document.
+    """
     return f"document.querySelector({json.dumps(selector)}) !== null"
 
 
 def _app_paths(name: str) -> Iterator[str]:
-    """Yield the paths that the registry names for a program, in its 64-bit and 32-bit views, for all users first."""
+    """Look up browser executables in the Windows registry.
+
+    Args:
+        name: Executable name under the App Paths key.
+
+    Returns:
+        Iterator[str]: Registered paths from both registry views, system entries first.
+    """
     if sys.platform != "win32":
         return
     # Imported here because the module exists only on Windows.
@@ -503,11 +657,16 @@ def _app_paths(name: str) -> Iterator[str]:
 
 
 def _candidates() -> Iterator[str | None]:
-    """Yield the places where a system installs Chrome, then Edge, then Chromium."""
+    """Locate possible browser installations for this platform.
+
+    Returns:
+        Iterator[str | None]: Chrome, Edge and Chromium paths in preference order, with None for
+            missing commands.
+    """
     if sys.platform == "win32":
         yield from _app_paths("chrome.exe")
         yield from _app_paths("msedge.exe")
-        # A Chromium build registers the same key as Chrome, so it can only be found by where it installs.
+        # Chromium shares Chrome's registry key, so check its installation path.
         yield str(
             Path(os.environ.get("LOCALAPPDATA", "")) / "Chromium" / "Application" / "chrome.exe"
         )
@@ -516,7 +675,7 @@ def _candidates() -> Iterator[str | None]:
         yield "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
         yield "/Applications/Chromium.app/Contents/MacOS/Chromium"
     else:
-        # The browsers themselves come first: the launcher scripts on the PATH redirect the standard streams.
+        # Prefer browser executables because launchers on PATH redirect standard streams.
         yield "/opt/google/chrome/chrome"
         yield from map(shutil.which, ("google-chrome-stable", "google-chrome"))
         yield "/opt/microsoft/msedge/msedge"
@@ -525,11 +684,18 @@ def _candidates() -> Iterator[str | None]:
 
 
 def _browser_environment(temp_folder: Path) -> dict[str, str]:
-    """Return the environment for the browser: its temporary files go to the folder, and it loads its own libraries."""
+    """Prepare temporary paths and restore the browser's own library search path.
+
+    Args:
+        temp_folder: Folder for temporary files created by the browser.
+
+    Returns:
+        dict[str, str]: A copy of the environment suitable for launching the browser.
+    """
     environment = dict(os.environ)
     environment.update(TMPDIR=str(temp_folder), TMP=str(temp_folder), TEMP=str(temp_folder))
     if getattr(sys, "frozen", False):
-        # PyInstaller puts its folder first on this path, and the browser must load its own libraries.
+        # Undo PyInstaller's path override so the browser loads its own libraries.
         original = environment.pop("LD_LIBRARY_PATH_ORIG", None)
         if original is None:
             environment.pop("LD_LIBRARY_PATH", None)
@@ -546,7 +712,22 @@ def _start(
     answers_write: int,
     environment: Mapping[str, str],
 ) -> _Process:
-    """Start the browser, which reads commands from the first pipe and writes its answers to the second."""
+    """Launch the browser with separate DevTools command and response pipes.
+
+    Args:
+        program: Path of the executable.
+        profile: User data directory.
+        log: Destination for the browser's standard error.
+        commands_read: Read end of the command pipe.
+        answers_write: Write end of the response pipe.
+        environment: Environment variables for the child process.
+
+    Returns:
+        _Process: The running process with platform-specific shutdown support.
+
+    Raises:
+        OSError: If pipe setup or process creation fails.
+    """
     arguments = [program, *BROWSER_SWITCHES, f"--user-data-dir={profile}"]
     if sys.platform == "win32":
         # Imported here because the module exists only on Windows.
@@ -568,7 +749,7 @@ def _start(
     # Imported here because the module exists only on Unix.
     import fcntl
 
-    # The browser takes its pipes from descriptors 3 and 4, which the ends may already be, so copies that close on exec go first.
+    # Copy the pipe ends first in case they already occupy descriptors 3 or 4.
     commands_child = fcntl.fcntl(commands_read, fcntl.F_DUPFD_CLOEXEC, 10)
     answers_child = fcntl.fcntl(answers_write, fcntl.F_DUPFD_CLOEXEC, 10)
     try:
@@ -592,7 +773,14 @@ def _start(
 
 
 def _response_headers(response: DevToolsMessage) -> Message[str, str]:
-    """Return the headers of a response that a plain fetch's checks read, as it has them."""
+    """Collect the headers used by the shared HTML response checks.
+
+    Args:
+        response: Response object from the DevTools network event.
+
+    Returns:
+        Message[str, str]: Content-Type and Content-Length when present.
+    """
     headers = Message()
     for name, value in response.get("headers", {}).items():
         if name.lower() in ("content-type", "content-length"):
@@ -608,12 +796,28 @@ def _read_page(
     deadline: float,
     wait_for: str | None,
 ) -> tuple[str, str]:
-    """Load a URL, let the page's scripts run, and return the address that the browser ends on and the page's markup."""
+    """Navigate and collect the document after the page's scripts have run.
+
+    Args:
+        browser: Running browser to use.
+        url: Requested page address.
+        accounting: Response limits to apply to the page.
+        deadline: Absolute deadline on the monotonic clock.
+        wait_for: Element selector to wait for, or None to use virtual time.
+
+    Returns:
+        tuple[str, str]: The final URL and rendered HTML.
+
+    Raises:
+        InvalidSelectorError: If the browser rejects the selector.
+        RemoteFetchError: If navigation or document validation fails.
+        TimeoutError: If browser operations exceed the deadline.
+    """
     page = _Page(browser, deadline=deadline)
     try:
         page.attach()
         if wait_for is not None:
-            # The blank start page that the browser opens on can already say, before any request, whether it takes the selector.
+            # Validate the selector on the blank page before sending a request.
             page.check_selector(wait_for)
         navigation = page.call("Page.navigate", url=url)
         if navigation.get("errorText"):
@@ -635,7 +839,14 @@ def _read_page(
 
 
 def _remove_folder(folder: Path) -> None:
-    """Remove the folder that a browser used, which its last processes may hold open for a moment on Windows."""
+    """Delete the temporary folder after the browser releases its files.
+
+    Args:
+        folder: The temporary directory created for this browser run.
+
+    Raises:
+        BrowserCleanupError: If the directory still cannot be removed after retrying.
+    """
     for attempt in range(_REMOVE_ATTEMPTS):
         try:
             shutil.rmtree(folder)
@@ -652,7 +863,15 @@ def _remove_folder(folder: Path) -> None:
 
 
 def find_browser() -> str:
-    """Return the browser to use: SITE2MD_BROWSER if it is set, or else Chrome, Edge or Chromium."""
+    """Locate the configured browser or an installed Chromium-based browser.
+
+    Returns:
+        str: The executable selected by SITE2MD_BROWSER or the first available Chrome, Edge or
+            Chromium.
+
+    Raises:
+        RemoteFetchError: If the configured program is invalid or no browser is available.
+    """
     configured = os.environ.get("SITE2MD_BROWSER")
     if configured:
         program = shutil.which(configured)
@@ -676,10 +895,23 @@ def fetch_with_browser(
     wait_for: str | None = None,
     profile: Path | None = None,
 ) -> RemotePage:
-    """Read one page from an installed browser after its scripts have run, under a plain fetch's rules.
+    """Fetch rendered HTML through an installed browser.
 
-    The browser uses a temporary profile, which is removed afterwards, or the existing folder `profile`,
-    which stays as the browser leaves it. Only the temporary folder is ever removed, never `profile`.
+    Args:
+        url: HTTP or HTTPS page to open.
+        max_page_size_mib: Maximum document size in mebibytes.
+        content_path: Workspace file for the rendered HTML.
+        wait_for: Optional CSS selector to wait for before reading the page.
+        profile: Existing profile to preserve, or None to use a disposable profile.
+
+    Returns:
+        RemotePage: The rendered UTF-8 page and its final URL.
+
+    Raises:
+        InvalidSelectorError: If the browser rejects the requested selector.
+        RemoteFetchError: If the page cannot be retrieved within the fetch limits.
+        BrowserCleanupError: If cleanup fails after a successful fetch.
+        OSError: If creating the workspace or saving the page fails.
     """
     program = find_browser()
     accounting = ResponseAccounting(max_page_size_mib * downloader.BYTES_PER_MIB, None)
@@ -710,7 +942,7 @@ def fetch_with_browser(
         finally:
             browser.close()
     except BaseException:
-        # The failure that is under way is the one to report, so a folder that stays isn't reported on top of it.
+        # Preserve the original failure if removing the folder also fails.
         with suppress(BrowserCleanupError):
             _remove_folder(folder)
         raise

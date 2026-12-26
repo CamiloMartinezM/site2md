@@ -1,4 +1,4 @@
-"""Public-interface tests for remote builds."""
+"""Test remote builds through the public Python interface."""
 
 from __future__ import annotations
 

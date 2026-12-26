@@ -36,12 +36,20 @@ _CRAWL_MISMATCH_NOTE = (
 
 
 def _chart_path(theme: ChartTheme) -> str:
-    """Name a chart file as the README links to it."""
+    """Build a relative link to the chart for one theme.
+
+    Returns:
+        str: The chart path from the repository root, using forward slashes.
+    """
     return CHART_FILES[theme].relative_to(REPOSITORY_ROOT).as_posix()
 
 
 def _crawl_cell(tool: Tool, crawl: CrawlResult | None, footnotes: Footnotes) -> str:
-    """Show the crawl's line count, or the reason there is none, with the notes that explain it."""
+    """Explain the crawl result in a single table cell.
+
+    Returns:
+        str: The line count or a dash, with relevant footnote markers.
+    """
     if crawl is None:
         return footnotes.mark(
             "–", ["No crawl results yet." if "crawl" in tool.tasks else "No crawler."]
@@ -57,7 +65,11 @@ def _crawl_cell(tool: Tool, crawl: CrawlResult | None, footnotes: Footnotes) -> 
 
 
 def _table_row(tool: Tool, result: ToolResult, footnotes: Footnotes) -> list[str]:
-    """Build one row of the README's table, with the footnote markers of its cells."""
+    """Summarize one tool for the README table.
+
+    Returns:
+        list[str]: The five cells in header order, including footnote markers.
+    """
     page = result["page"]
     return [
         tool.name,
@@ -75,7 +87,11 @@ def _table_row(tool: Tool, result: ToolResult, footnotes: Footnotes) -> list[str
 
 
 def render_chart_block() -> str:
-    """Render the picture that goes under the tagline, with its caption."""
+    """Build the chart and caption below the README tagline.
+
+    Returns:
+        str: A theme-aware picture element and its Markdown caption.
+    """
     return (
         "<picture>\n"
         f'  <source media="(prefers-color-scheme: dark)" srcset="{_chart_path("dark")}">\n'
@@ -87,7 +103,11 @@ def render_chart_block() -> str:
 
 
 def render_table(tools: Sequence[Tool], results: Mapping[str, ToolResult]) -> str:
-    """Render the README's table, one row per tool that has results, with a footnote for every gap."""
+    """Summarize each measured tool in the README.
+
+    Returns:
+        str: A Markdown table followed by the notes its cells cite.
+    """
     footnotes = Footnotes()
     rows = [
         _table_row(tool, results[tool.id], footnotes) for tool in measured_tools(tools, results)
@@ -96,6 +116,13 @@ def render_table(tools: Sequence[Tool], results: Mapping[str, ToolResult]) -> st
 
 
 def render_readme(document: str, tools: Sequence[Tool], results: Mapping[str, ToolResult]) -> str:
-    """Return the README with its chart block and table rebuilt from the results."""
+    """Refresh the benchmark sections of the README.
+
+    Returns:
+        str: The complete document with the chart and table replaced.
+
+    Raises:
+        ValueError: If either section has missing or misordered markers.
+    """
     chart = splice_generated(document, render_chart_block(), block="chart")
     return splice_generated(chart, render_table(tools, results), block="table")

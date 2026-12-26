@@ -1,4 +1,4 @@
-"""Built-in Extractor for Scrape This Site country Markdown."""
+"""Extract country records from the Scrape This Site example."""
 
 from __future__ import annotations
 
@@ -24,7 +24,17 @@ class CountriesExtractor:
     """Extract country records from converted training-page Markdown."""
 
     def extract(self, document: ConvertedDocument) -> Extraction:
-        """Return the country candidates in source order."""
+        """Read country records and validate the declared country count.
+
+        Args:
+            document: Converted pages containing country headings and details.
+
+        Returns:
+            Extraction: Country candidates in source order and warnings about labels.
+
+        Raises:
+            ValueError: If a record is invalid, a name repeats or a declared count differs.
+        """
         records = []
         diagnostics = []
         names: set[str] = set()
@@ -72,7 +82,15 @@ class CountriesExtractor:
 
 
 def _is_country_start(heading: Node, paragraph: Node) -> bool:
-    """Return whether two adjacent nodes begin a country record."""
+    """Check the heading and paragraph that begin a country record.
+
+    Args:
+        heading: Candidate country name.
+        paragraph: Node immediately after the heading.
+
+    Returns:
+        bool: True for an H3 followed by a paragraph with at least one known label.
+    """
     if heading.kind != "heading" or heading.attributes.get("level") != 3:
         return False
     if paragraph.kind != "paragraph":
@@ -84,7 +102,18 @@ def _is_country_start(heading: Node, paragraph: Node) -> bool:
 
 
 def _labeled_values(paragraph: Node) -> tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]:
-    """Read required values following their exact strong labels."""
+    """Read required values following their exact strong labels.
+
+    Args:
+        paragraph: Country details with labels in bold.
+
+    Returns:
+        tuple[dict[str, str], tuple[str, ...], tuple[str, ...]]: Field values, known labels in
+            order and unrecognized labels.
+
+    Raises:
+        ValueError: If a required label is missing or repeated.
+    """
     values: dict[str, str] = {}
     encountered_labels = []
     unexpected_labels = []
@@ -113,7 +142,14 @@ def _labeled_values(paragraph: Node) -> tuple[dict[str, str], tuple[str, ...], t
 
 
 def _inline_nodes(node: Node) -> tuple[Node, ...]:
-    """Return inline content in source order with strong labels kept atomic."""
+    """Flatten inline content while preserving field boundaries.
+
+    Args:
+        node: Node whose children contain field labels and values.
+
+    Returns:
+        tuple[Node, ...]: Labels, line breaks and leaf nodes in source order.
+    """
     flattened = []
     for child in node.children:
         if child.kind in {"strong", "line_break"} or not child.children:
@@ -124,12 +160,29 @@ def _inline_nodes(node: Node) -> tuple[Node, ...]:
 
 
 def _capital(value: str) -> str | None:
-    """Normalize the source's missing-capital sentinel."""
+    """Normalize the source's missing-capital sentinel.
+
+    Args:
+        value: Capital as printed on the page.
+
+    Returns:
+        str | None: The capital's name or None for the literal string 'None'.
+    """
     return None if value == "None" else value
 
 
 def _population(value: str) -> int:
-    """Parse a country population as an integer."""
+    """Parse a country population as an integer.
+
+    Args:
+        value: Text following the population label.
+
+    Returns:
+        int: The number of inhabitants.
+
+    Raises:
+        ValueError: If the text is not an integer.
+    """
     try:
         return int(value)
     except ValueError as error:
@@ -137,7 +190,17 @@ def _population(value: str) -> int:
 
 
 def _area(value: str) -> float:
-    """Parse decimal or exponent-form square kilometers."""
+    """Parse decimal or exponent-form square kilometers.
+
+    Args:
+        value: Text following the area label.
+
+    Returns:
+        float: A finite area in square kilometers.
+
+    Raises:
+        ValueError: If the area is malformed or non-finite.
+    """
     try:
         area = float(Decimal(value))
     except InvalidOperation as error:
@@ -148,7 +211,15 @@ def _area(value: str) -> float:
 
 
 def _validate_declared_counts(document: ConvertedDocument, record_count: int) -> None:
-    """Reject H1 country counts that disagree with valid candidates."""
+    """Reject H1 country counts that disagree with valid candidates.
+
+    Args:
+        document: Sections to check for a declared country count.
+        record_count: Number of valid country candidates.
+
+    Raises:
+        ValueError: If a heading declares a different number of countries.
+    """
     for section in document.sections:
         for node in section.nodes:
             if node.kind != "heading" or node.attributes.get("level") != 1:
@@ -165,5 +236,9 @@ def _validate_declared_counts(document: ConvertedDocument, record_count: int) ->
 
 
 def create_extractor() -> Extractor:
-    """Return a fresh version-one country Extractor."""
+    """Create the built-in country Extractor.
+
+    Returns:
+        Extractor: A new provider implementing the version-one contract.
+    """
     return CountriesExtractor()

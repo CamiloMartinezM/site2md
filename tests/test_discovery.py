@@ -1,4 +1,4 @@
-"""Public-interface tests for installed Extractor discovery."""
+"""Test installed Extractor discovery through the public interface."""
 
 from __future__ import annotations
 
@@ -426,7 +426,7 @@ def create_extractor():
 
 
 class EntryPointsOnlyLookupTests(unittest.TestCase):
-    """Compare the default lookup with the opt-in one that skips distributions without entry points."""
+    """Compare default discovery with lookup restricted to distributions with entry points."""
 
     def test_default_lookup_reports_a_manifest_only_distribution_claiming_a_provided_id(
         self,
@@ -491,7 +491,11 @@ class EntryPointsOnlyCliTests(unittest.TestCase):
     def run_site2md(
         root: Path, *arguments: str, input_bytes: bytes | None = None, **environment: str
     ) -> subprocess.CompletedProcess[bytes]:
-        """Run the installed command with the synthetic distributions in ``root`` on its path."""
+        """Run site2md with synthetic distributions first on PYTHONPATH.
+
+        Returns:
+            subprocess.CompletedProcess[bytes]: Exit status and raw output streams.
+        """
         existing_path = os.environ.get("PYTHONPATH")
         return subprocess.run(
             [str(installed_command()), *arguments],
@@ -725,7 +729,11 @@ class ExtractorsCliTests(unittest.TestCase):
 
 
 def _manifest(extractor_id: str, *, interface_version: int = 1) -> ProviderManifest:
-    """Return a minimal static provider manifest for tests."""
+    """Describe one Extractor in a synthetic provider.
+
+    Returns:
+        ProviderManifest: A version-one manifest with the requested interface version.
+    """
     return {
         "manifest_version": 1,
         "extractors": [
@@ -838,7 +846,11 @@ def _install_provider(
 
 @contextmanager
 def _installed(root: Path, *module_names: str) -> Iterator[None]:
-    """Expose synthetic distributions to import and metadata discovery."""
+    """Expose synthetic distributions for the duration of a test.
+
+    Returns:
+        Iterator[None]: A single yield while the temporary providers are importable.
+    """
     sys.path.insert(0, str(root))
     importlib.invalidate_caches()
     try:

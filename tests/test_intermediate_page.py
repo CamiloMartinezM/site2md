@@ -1,4 +1,4 @@
-"""Installed-command tests that build refuses an intermediate page: a redirect to a sign-in or a browser check."""
+"""Check that builds reject redirects to sign-in pages and browser checks."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ ARTICLE = b"<html><body><main><h1>Article</h1><p>The real text.</p></main></body
 WIDE = {"COLUMNS": "500"}
 PROGRESS_BARS = ("Converting HTML to Markdown...", "Building remote page...")
 FOLLOW_ARGUMENTS = ("--mode", "follow", "--follow-selector", "a")
-# The final URLs whose query holds the requested address, as the rule reads it, and what was requested.
+# These redirects preserve the requested address in a query parameter.
 CARRYING_THE_REQUESTED_ADDRESS = (
     ("its path", "/articles/one", "/login?return_to=%2Farticles%2Fone"),
     ("its path and query", "/articles/one?ref=a", "/login?return_to=%2Farticles%2Fone%3Fref%3Da"),
@@ -57,7 +57,7 @@ CARRYING_THE_REQUESTED_ADDRESS = (
         "/login?return_to=%2Farticles%2Fone",
     ),
 )
-# What was requested, and where it is redirected, for redirects that don't carry the requested address.
+# Ordinary redirects leave the requested address out of the destination query.
 ORDINARY_REDIRECTS = (
     ("a query that holds no address", "/old", "/new?utm=campaign"),
     ("a parameter that holds another address", "/old", "/new?return_to=%2Felsewhere"),
@@ -66,12 +66,16 @@ ORDINARY_REDIRECTS = (
 
 
 class IntermediatePageTests(InstalledCliTestCase):
-    """A redirect to a page that stands in front of the requested one is a failure, not the content."""
+    """Check that a redirect to an intermediate page fails the build."""
 
     def run_build(
         self, *arguments: object, extra_environment: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        """Run build without the progress bar and with lines wide enough to stay whole."""
+        """Build without the progress bar and keep long messages on one line.
+
+        Returns:
+            subprocess.CompletedProcess[str]: The command's exit status and captured text streams.
+        """
         result = self.run_site2md(
             "build",
             *arguments,
@@ -84,7 +88,11 @@ class IntermediatePageTests(InstalledCliTestCase):
     def run_build_both_ways(
         self, *arguments: object, returncode: int, environment: Mapping[str, str]
     ) -> list[str]:
-        """Build with and without the progress bar, and return the lines that both runs print."""
+        """Compare builds with and without a progress bar.
+
+        Returns:
+            list[str]: The message lines printed by both runs.
+        """
         with_bar = self.run_site2md("build", *arguments, extra_environment=environment)
         without_bar = self.run_site2md(
             "build", *arguments, "--no-progress", extra_environment=environment
@@ -279,7 +287,14 @@ class IntermediatePageTests(InstalledCliTestCase):
         asked_at: list[float] = []
 
         def redirect_to_sign_in(name: str) -> Route:
+            """Prepare a timed redirect for the named article.
+
+            Returns:
+                Route: A handler that records the visit and redirects to sign-in.
+            """
+
             def route(handler: BaseHTTPRequestHandler) -> None:
+                """Record the request time before redirecting the visitor."""
                 asked_at.append(time.perf_counter())
                 respond(handler, (302, {"Location": f"/login?return_to=%2Farticles%2F{name}"}, b""))
 
@@ -298,7 +313,7 @@ class IntermediatePageTests(InstalledCliTestCase):
             self.assertEqual(result.returncode, 0, result.stdout)
             gaps = [later - earlier for earlier, later in pairwise(asked_at)]
             self.assertEqual(len(gaps), 1)
-            # Without a robots policy the delay is the one-second default, and the server must never see less.
+            # With no robots policy, requests must respect the one-second default delay.
             self.assertGreaterEqual(gaps[0], 1.0)
 
     def test_a_final_url_that_carries_the_requested_address_is_an_intermediate_page(self) -> None:
@@ -420,7 +435,7 @@ class IntermediatePageTests(InstalledCliTestCase):
 
 
 class BrowserIntermediatePageTests(BrowserTestCase):
-    """The same refusal when the page is read from a browser that a redirect sent to a sign-in page."""
+    """Check that browser builds also reject redirects to sign-in pages."""
 
     def test_a_browser_that_is_sent_to_a_sign_in_page_fails_the_build(self) -> None:
         with (
@@ -449,7 +464,11 @@ class BrowserIntermediatePageTests(BrowserTestCase):
 
 
 def sign_in_routes(*names: str) -> dict[str, Route]:
-    """Serve an index, no robots policy, and articles that are each redirected to a sign-in page that returns to them."""
+    """Model a site that redirects articles to a sign-in page.
+
+    Returns:
+        dict[str, Route]: The index, missing robots policy and paired article and login routes.
+    """
     routes: dict[str, Route] = {
         "/": (200, HTML, INDEX),
         "/robots.txt": (404, TEXT, b"missing"),
@@ -465,7 +484,11 @@ def sign_in_routes(*names: str) -> dict[str, Route]:
 
 
 def refusal(origin: str, name: str) -> str:
-    """Return the reason that build gives for an article that was redirected to its sign-in page."""
+    """Describe why the build rejected an article redirect.
+
+    Returns:
+        str: Expected message naming the original article and the sign-in URL.
+    """
     return (
         f"Redirected from {origin}/articles/{name} "
         f"to {origin}/login?return_to=%2Farticles%2F{name}, "

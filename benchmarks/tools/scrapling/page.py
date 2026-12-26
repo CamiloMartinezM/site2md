@@ -1,3 +1,5 @@
+"""Read a single local benchmark page with Scrapling."""
+
 from __future__ import annotations
 
 import json

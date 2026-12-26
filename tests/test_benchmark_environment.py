@@ -1,4 +1,4 @@
-"""Tests for the variables that every benchmarked child process runs with."""
+"""Test the environment variables passed to benchmark subprocesses."""
 
 from __future__ import annotations
 
@@ -25,9 +25,10 @@ class ChildVariablesTests(unittest.TestCase):
 
 
 class CheckProgramsTests(unittest.TestCase):
-    """Check that a solution's programs come from the tool's own environment, never from the machine."""
+    """Check that a solution runs only programs from the tool's own environment."""
 
     def setUp(self) -> None:
+        """Create separate folders for the tool environment and the machine."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.own = Path(temporary.name) / "own"
@@ -42,7 +43,11 @@ class CheckProgramsTests(unittest.TestCase):
         program.chmod(0o755)
 
     def path(self, *folders: Path) -> str:
-        """Join folders into a PATH value."""
+        """Join the search folders in lookup order.
+
+        Returns:
+            str: A PATH value using the platform's separator.
+        """
         return os.pathsep.join(str(folder) for folder in folders)
 
     def test_a_program_found_in_the_environment_passes(self) -> None:

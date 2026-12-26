@@ -16,7 +16,14 @@ from site2md.file_extraction import (
 
 
 def _extract_failure(message: str) -> NoReturn:
-    """Report one concise extraction-command failure."""
+    """Report one concise extraction-command failure.
+
+    Args:
+        message: Failure description to write to standard error.
+
+    Raises:
+        SystemExit: Always, with exit status one.
+    """
     print(f"error: {message}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -32,6 +39,9 @@ def extract(
     """Extract structured records from a Markdown file or standard input.
 
     Args:
+        extractor_id: Exact ID of an installed Extractor.
+        input_source: Markdown file, or - to read standard input.
+        output: JSON output file. Defaults to standard output.
         values_only: Write only a JSON array of the record values, in record order. This drops
             the format version, the provenance, the Extractor, provider and record schema
             identity, the input digest, the source sections and the diagnostics. Warnings then

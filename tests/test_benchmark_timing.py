@@ -1,4 +1,4 @@
-"""Tests for turning hyperfine's export into the numbers a results file records."""
+"""Check the benchmark measurements taken from hyperfine exports."""
 
 from __future__ import annotations
 
@@ -53,7 +53,11 @@ class SummarizeHyperfineTests(unittest.TestCase):
 
 
 def _measurement(seconds: float, *, exit_code: int = 0) -> dict[str, JsonValue]:
-    """Return one run as hyperfine 2 exports it."""
+    """Model one run in the hyperfine 2 format.
+
+    Returns:
+        dict[str, JsonValue]: The timing measurements and process exit code.
+    """
     value: dict[str, JsonValue] = {"value": seconds, "unit": "second"}
     return {
         "time_wall_clock": value,
@@ -67,7 +71,11 @@ def _measurement(seconds: float, *, exit_code: int = 0) -> dict[str, JsonValue]:
 def _export(
     *, seconds: Sequence[float] = (0.5, 0.75, 0.625), **overrides: JsonValue
 ) -> dict[str, JsonValue]:
-    """Return a hand-written hyperfine 2 export of runs, with private details in it."""
+    """Build a hyperfine 2 fixture with machine-specific details.
+
+    Returns:
+        dict[str, JsonValue]: A sample export with the requested measurements and field overrides.
+    """
     result: dict[str, JsonValue] = {
         "command": PRIVATE_COMMAND,
         "measurements": [_measurement(value) for value in seconds],

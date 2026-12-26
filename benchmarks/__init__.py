@@ -1,3 +1,3 @@
-"""Reproducible benchmark that compares site2md with the tools a user might pick instead."""
+"""Compare site2md with other tools on reproducible benchmark tasks."""
 
 from __future__ import annotations

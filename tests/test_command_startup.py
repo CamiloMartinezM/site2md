@@ -1,4 +1,4 @@
-"""Installed-command tests of what each command loads, and of the help that names the commands."""
+"""Check which modules each command loads and the help it displays."""
 
 from __future__ import annotations
 
@@ -37,7 +37,11 @@ class CommandStartupTests(InstalledCliTestCase):
     def modules_loaded_by(
         self, root: Path, *arguments: object, environment: Mapping[str, str] | None = None
     ) -> set[str]:
-        """Run the installed command and return the names of the modules it loaded."""
+        """Record imports from an installed command invocation.
+
+        Returns:
+            set[str]: Names present in the subprocess module cache at exit.
+        """
         log = root / "modules.json"
         hook_environment = self.startup_hook_environment(root, RECORD_MODULES_HOOK)
         hook_environment["SITE2MD_MODULE_LOG"] = str(log)
@@ -51,7 +55,11 @@ class CommandStartupTests(InstalledCliTestCase):
     def modules_loaded_by_local_build(
         self, *options: object, environment: Mapping[str, str] | None = None
     ) -> set[str]:
-        """Build a one-page local folder with the options and return the modules it loaded."""
+        """Record imports while building a single local page.
+
+        Returns:
+            set[str]: Module names loaded with the supplied build options.
+        """
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             pages = root / "pages"
@@ -65,7 +73,11 @@ class CommandStartupTests(InstalledCliTestCase):
             )
 
     def help_text(self, *arguments: object) -> str:
-        """Run the installed command with --help and return its text without box-drawing."""
+        """Read the installed command's help output.
+
+        Returns:
+            str: Help text with box borders removed and wrapped lines joined.
+        """
         result = self.run_site2md(*arguments, "--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         # Strip the whole box-drawing block, and rejoin lines that Rich wrapped.
@@ -78,7 +90,11 @@ class CommandStartupTests(InstalledCliTestCase):
 
     @staticmethod
     def is_loaded(modules: Iterable[str], name: str) -> bool:
-        """Return whether a module, or one of its submodules, is loaded."""
+        """Check the import log for a module.
+
+        Returns:
+            bool: True if the module or one of its submodules was loaded.
+        """
         return any(module == name or module.startswith(f"{name}.") for module in modules)
 
     def test_build_does_not_load_the_extraction_modules(self) -> None:

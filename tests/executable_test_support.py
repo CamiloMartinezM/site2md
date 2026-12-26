@@ -1,4 +1,4 @@
-"""Shared support for the executable tests: providers laid out in a folder by hand."""
+"""Set up temporary providers for the standalone executable tests."""
 
 from __future__ import annotations
 
@@ -12,7 +12,11 @@ from executable.smoke import PROVIDER
 
 
 def new_smoke_workspace(case: unittest.TestCase) -> tuple[Path, Path, Path]:
-    """Return a root folder with a folder of installed providers and a work folder, removed when the test ends."""
+    """Prepare an isolated smoke test for the executable.
+
+    Returns:
+        tuple[Path, Path, Path]: Workspace root, installed providers folder and working directory.
+    """
     temp_dir = tempfile.TemporaryDirectory()
     case.addCleanup(temp_dir.cleanup)
     root = Path(temp_dir.name)

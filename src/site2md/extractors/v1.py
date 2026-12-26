@@ -1,4 +1,4 @@
-"""Version-one public interface for trusted Extractor providers."""
+"""Define version one of the public interface for trusted Extractor providers."""
 
 from __future__ import annotations
 
@@ -15,7 +15,14 @@ class Extractor(Protocol):
     """Interpret one complete converted document."""
 
     def extract(self, document: ConvertedDocument) -> Extraction:
-        """Return record candidates from the complete document."""
+        """Extract record candidates from a converted document.
+
+        Args:
+            document: All source sections and nodes available to the Extractor.
+
+        Returns:
+            Extraction: Ordered candidates and any provider diagnostics.
+        """
         ...
 
 
@@ -32,7 +39,7 @@ class SourceSpan:
 
 @dataclass(frozen=True)
 class Node:
-    """A host-owned Markdown node that does not expose the Markdown engine."""
+    """Represent a Markdown node independently of the Markdown engine."""
 
     kind: str
     text: str
@@ -46,7 +53,11 @@ class Node:
         object.__setattr__(self, "children", tuple(self.children))
 
     def plain_text(self) -> str:
-        """Return the visible text beneath this node."""
+        """Collect visible text in reading order.
+
+        Returns:
+            str: This node's text or the text of its children, excluding raw HTML.
+        """
         if self.kind == "html":
             return ""
         if self.text:
@@ -56,7 +67,7 @@ class Node:
 
 @dataclass(frozen=True)
 class SourceSection:
-    """An ordered portion of a converted document with source attribution."""
+    """Group ordered document nodes by their source."""
 
     source: str | None
     nodes: tuple[Node, ...]
@@ -68,7 +79,7 @@ class SourceSection:
 
 @dataclass(frozen=True)
 class ConvertedDocument:
-    """The complete provider-facing converted document."""
+    """Expose the converted source sections and original Markdown to providers."""
 
     sections: tuple[SourceSection, ...]
     _markdown: str = field(default="", repr=False, compare=False)
@@ -78,7 +89,14 @@ class ConvertedDocument:
         object.__setattr__(self, "sections", tuple(self.sections))
 
     def walk(self, node: Node | None = None) -> tuple[Node, ...]:
-        """Return nodes in depth-first document order, optionally below one node."""
+        """Walk the document or one subtree in depth-first order.
+
+        Args:
+            node: Optional root to visit instead of all source sections.
+
+        Returns:
+            tuple[Node, ...]: Each visited node followed by its descendants in document order.
+        """
         roots = (
             (node,)
             if node is not None
@@ -93,15 +111,40 @@ class ConvertedDocument:
         return tuple(walked)
 
     def plain_text(self, node: Node) -> str:
-        """Return the visible text beneath one provider-visible node."""
+        """Read the visible text of one node.
+
+        Args:
+            node: Root of the subtree to read.
+
+        Returns:
+            str: Text from the subtree with raw HTML omitted.
+        """
         return node.plain_text()
 
     def source_text(self, span: SourceSpan) -> str:
-        """Return the exact original Markdown covered by a source span."""
+        """Read an exact excerpt of the original Markdown.
+
+        Args:
+            span: Range of source characters to include.
+
+        Returns:
+            str: Original text from the start offset up to the exclusive end offset.
+        """
         return self._markdown[span.start : span.end]
 
     def covering_span(self, first: Node, last: Node) -> SourceSpan:
-        """Return the span covering two ordered nodes in one source section."""
+        """Combine ordered nodes into one source span.
+
+        Args:
+            first: Node that supplies the starting offset and line.
+            last: Node that supplies the ending offset and line.
+
+        Returns:
+            SourceSpan: The range covering both nodes and all intervening text.
+
+        Raises:
+            ValueError: If the nodes cross sections or the start follows the end.
+        """
         if first.span.source_section != last.span.source_section:
             raise ValueError("Cannot cover nodes from different source sections")
         if first.span.start > last.span.end:
@@ -117,7 +160,7 @@ class ConvertedDocument:
 
 @dataclass(frozen=True)
 class RecordCandidate:
-    """A provider-produced value linked to its source evidence."""
+    """Link a provider-produced value to its source evidence."""
 
     value: Mapping[str, JsonValue]
     provenance: tuple[SourceSpan, ...]
@@ -129,7 +172,7 @@ class RecordCandidate:
 
 @dataclass(frozen=True)
 class Diagnostic:
-    """A provider warning or error with optional ordered provenance."""
+    """Describe a provider warning or error with optional source spans."""
 
     severity: Literal["warning", "error"]
     code: str
@@ -143,7 +186,7 @@ class Diagnostic:
 
 @dataclass(frozen=True)
 class Extraction:
-    """Ordered record candidates returned by an Extractor."""
+    """Collect an Extractor's ordered record candidates and diagnostics."""
 
     records: tuple[RecordCandidate, ...]
     diagnostics: tuple[Diagnostic, ...] = ()
@@ -155,12 +198,26 @@ class Extraction:
 
 
 def _immutable_mapping(values: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
-    """Return a deeply immutable provider-visible JSON mapping."""
+    """Protect provider-visible JSON fields from mutation.
+
+    Args:
+        values: Fields to copy and freeze.
+
+    Returns:
+        Mapping[str, JsonValue]: A read-only mapping whose nested containers are also immutable.
+    """
     return MappingProxyType({key: _immutable_json_value(value) for key, value in values.items()})
 
 
 def _immutable_json_value(value: JsonValue) -> JsonValue:
-    """Freeze nested mappings and sequences without changing scalar values."""
+    """Freeze nested mappings and sequences without changing scalar values.
+
+    Args:
+        value: Provider-visible JSON value.
+
+    Returns:
+        JsonValue: A read-only mapping, a tuple or the original scalar.
+    """
     if isinstance(value, Mapping):
         return _immutable_mapping(value)
     if isinstance(value, Sequence) and not isinstance(value, str):

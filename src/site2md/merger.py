@@ -1,4 +1,4 @@
-"""Module for merging multiple Markdown contents into a single file"""
+"""Merge local Markdown pages into a single document."""
 
 from __future__ import annotations
 
@@ -10,14 +10,14 @@ from site2md._output import write_atomic
 
 
 def merge_markdowns(markdown_contents: Sequence[str], output_path: Path) -> bytes:
-    """Concatenates a list of Markdown strings into a single file.
+    """Join Markdown pages with horizontal rules and save the complete document.
 
     Args:
-        markdown_contents: List of markdown strings.
+        markdown_contents: Markdown pages in display order.
         output_path: Path to the output file.
 
     Returns:
-        The bytes written, so that a caller needn't read the file back.
+        bytes: The UTF-8 document with platform-specific line endings.
 
     Raises:
         OSError: If the output file cannot be written.

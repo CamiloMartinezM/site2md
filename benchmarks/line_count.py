@@ -17,14 +17,18 @@ LOCAL_SERVER_MARKER = re.compile(r"\s*#\s*127\.0\.0\.1-only\s*$")
 
 @dataclass(frozen=True)
 class LineCount:
-    """The counted lines of one file or command, and the lines left out of the count."""
+    """Keep the number of counted lines and the text of excluded lines."""
 
     counted: int
     local_only: tuple[str, ...]
 
 
 def _count_text_lines(text: str) -> LineCount:
-    """Count non-blank, non-comment lines, setting aside lines needed only for 127.0.0.1."""
+    """Skip blank lines, comments and local server setup.
+
+    Returns:
+        LineCount: The count and the text of the excluded local setup lines.
+    """
     counted = 0
     local_only: list[str] = []
     for line in text.splitlines():
@@ -41,7 +45,19 @@ def _count_text_lines(text: str) -> LineCount:
 def format_with_ruff(
     source: str, *, command: Sequence[str], env: Mapping[str, str] | None = None
 ) -> str:
-    """Return Python source formatted by `ruff format` at 88 columns, ignoring project settings."""
+    """Run Ruff independently of project settings.
+
+    Args:
+        source: Python source to format.
+        command: Command and arguments that launch the pinned Ruff version.
+        env: Optional subprocess environment.
+
+    Returns:
+        str: Python source formatted at Ruff's default width of 88 columns.
+
+    Raises:
+        ValueError: If Ruff cannot format the source.
+    """
     completed = subprocess.run(
         [*command, "format", "--isolated", "--stdin-filename", "solution.py", "-"],
         input=source.encode("utf-8"),
@@ -55,7 +71,19 @@ def format_with_ruff(
 
 
 def count_lines(text: str, kind: SourceKind, *, format_python: PythonFormatter) -> LineCount:
-    """Count one file's lines: Python as formatted, JSON with two-space indentation, TOML as written."""
+    """Apply the counting rules for Python, JSON or TOML.
+
+    Args:
+        text: Source contents of one solution file.
+        kind: Source language used to select the counting rules.
+        format_python: Formatter applied to Python files before counting.
+
+    Returns:
+        LineCount: The count and any lines needed only for the local server.
+
+    Raises:
+        ValueError: If the JSON is invalid or Python formatting fails.
+    """
     if kind == "python":
         text = format_python(text)
     elif kind == "json":
@@ -63,5 +91,5 @@ def count_lines(text: str, kind: SourceKind, *, format_python: PythonFormatter) 
             text = json.dumps(json.loads(text), indent=2, ensure_ascii=False)
         except json.JSONDecodeError as error:
             raise ValueError(f"not valid JSON: {error}") from error
-    # shortcut: TOML is counted as written, so an inline table can hide keys; one key per line is on the author.
+    # TOML is counted as written, so authors should keep one key per line.
     return _count_text_lines(text)

@@ -1,4 +1,4 @@
-"""Command line of the benchmark harness: run one tool, rebuild the reference, render the generated files."""
+"""Run a benchmark, rebuild the reference or render reports from saved results."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from benchmarks.runner import build_reference, run_tool
 
 
 def _render() -> None:
-    """Rebuild BENCHMARKS.md, the README's benchmark parts and the charts from the committed results."""
+    """Rebuild BENCHMARKS.md, the README sections and the charts from saved results."""
     updated = False
     for path, contents in render_files().items():
         if path.is_file() and path.read_text(encoding="utf-8") == contents:
@@ -30,7 +30,7 @@ def _render() -> None:
 
 
 def _run(tool_id: str) -> None:
-    """Measure one tool, write its results file, refresh the generated files and report the outcome."""
+    """Measure one tool, save its results, refresh the reports and describe the outcome."""
     if tool_id not in tool_ids():
         raise HarnessError(f"unknown tool '{tool_id}'; the tools are {', '.join(tool_ids())}")
     tool = load_tool(TOOLS_DIRECTORY / tool_id)
@@ -51,7 +51,7 @@ def _run(tool_id: str) -> None:
         )
     print(f"Wrote {path.relative_to(REPOSITORY_ROOT)}.")
     _render()
-    # The results are written first, so that the table can show "no" for a solution that fails the check.
+    # Save results first so the table can show which solutions failed the check.
     if differences:
         raise HarnessError(f"the output does not match the reference: {'; '.join(differences)}")
     print(
@@ -70,7 +70,14 @@ def _reference() -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the harness command named in the arguments."""
+    """Run the requested benchmark command.
+
+    Args:
+        argv: Arguments after the program name, or None to read the process arguments.
+
+    Returns:
+        int: Exit status 0 on success or 1 for a reported harness error.
+    """
     parser = argparse.ArgumentParser(prog="python -m benchmarks", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser(

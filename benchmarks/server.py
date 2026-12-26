@@ -18,12 +18,16 @@ class FixtureServer:
     """Serve fixed HTML pages on a free port, and record the time and path of each request."""
 
     def __init__(self, pages: Mapping[str, bytes]) -> None:
+        """Bind a local server to a free port and prepare its request log."""
         self.requests: list[tuple[float, str]] = []
         requests = self.requests
 
         class Handler(BaseHTTPRequestHandler):
+            """Record each request and serve the corresponding fixture."""
+
             def do_GET(self) -> None:
-                # perf_counter: time.monotonic() ticks every 15.6 ms on Windows under Python 3.10 to 3.12.
+                """Record the request and serve a page, robots policy or 404 response."""
+                # On Windows, monotonic() ticks every 15.6 ms under Python 3.10 to 3.12.
                 requests.append((time.perf_counter(), self.path))
                 content_type = "text/html; charset=utf-8"
                 body = pages.get(self.path)
@@ -50,14 +54,24 @@ class FixtureServer:
 
     @property
     def origin(self) -> str:
-        """Return this server's HTTP origin."""
+        """Build the base URL for this fixture server.
+
+        Returns:
+            str: The loopback HTTP address including the assigned port.
+        """
         return f"http://127.0.0.1:{self._httpd.server_port}"
 
     def __enter__(self) -> Self:
+        """Start serving requests on the background thread.
+
+        Returns:
+            Self: The running fixture server.
+        """
         self._thread.start()
         return self
 
     def __exit__(self, *args: object) -> None:
+        """Stop the server, release the port and join the background thread."""
         self._httpd.shutdown()
         self._httpd.server_close()
         self._thread.join()

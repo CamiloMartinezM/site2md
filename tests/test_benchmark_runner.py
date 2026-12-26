@@ -1,4 +1,4 @@
-"""Tests for how the runner turns a solution into one command line for hyperfine."""
+"""Check how the runner prepares commands for hyperfine."""
 
 from __future__ import annotations
 
@@ -46,6 +46,7 @@ class RunCrawlTests(unittest.TestCase):
     """Check what the crawl task records for solutions that work and for solutions that don't."""
 
     def setUp(self) -> None:
+        """Create a fixture page and reserve an isolated workspace for the stub crawler."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.folder = Path(temporary.name)
@@ -61,7 +62,15 @@ class RunCrawlTests(unittest.TestCase):
     def crawl(
         self, code: str, *, output_file: str | None = None
     ) -> tuple[bool, list[str], str | None]:
-        """Run a one-step crawl solution that runs a Python program, and return what the task recorded."""
+        """Run a Python snippet as a one-step crawl solution.
+
+        Args:
+            code: Source of the stub crawler.
+            output_file: Expected output filename when the crawler writes its own file.
+
+        Returns:
+            tuple[bool, list[str], str | None]: Match status, extra pages and any mismatch reason.
+        """
         script = self.folder / "solution.py"
         script.write_text(code, encoding="utf-8")
         step = Step(f'"{sys.executable}" "{script}" {{url}}')

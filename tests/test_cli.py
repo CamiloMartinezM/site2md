@@ -1,4 +1,4 @@
-"""Installed-command integration tests for site2md."""
+"""Exercise site2md through its installed command."""
 
 from __future__ import annotations
 
@@ -17,6 +17,11 @@ class Site2mdCliTests(InstalledCliTestCase):
 
     @staticmethod
     def link_rich_html() -> bytes:
+        """Exercise link resolution against an HTML base URL.
+
+        Returns:
+            bytes: A page with relative links, fragments, contact links and an image.
+        """
         return b"""<!doctype html>
 <html>
 <head><meta charset="utf-8"><base href="/catalog/"></head>
@@ -35,7 +40,11 @@ class Site2mdCliTests(InstalledCliTestCase):
 
     @staticmethod
     def valid_html(*, text: str = "ok") -> bytes:
-        """Return a minimal HTML page containing text."""
+        """Build a minimal HTML fixture.
+
+        Returns:
+            bytes: A UTF-8 page containing the requested paragraph.
+        """
         return f"<html><body><main><p>{text}</p></main></body></html>".encode()
 
     def assert_link_rich_page(self, markdown: str, origin: str) -> None:
@@ -360,6 +369,7 @@ converter.md = fail_markdown_conversion
         chunks_sent = []
 
         def stream(handler: BaseHTTPRequestHandler) -> None:
+            """Count chunks sent before the client closes the oversized response."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()
@@ -388,6 +398,7 @@ converter.md = fail_markdown_conversion
 
     def test_slow_response_uses_timeout_without_retries(self) -> None:
         def slow(handler: BaseHTTPRequestHandler) -> None:
+            """Delay the response until after the client timeout."""
             time.sleep(1)
             try:
                 handler.send_response(200)
@@ -508,6 +519,7 @@ urllib.request.HTTPSHandler = RedirectingHTTPSHandler
 
     def test_keep_temp_controls_failed_fetch_artifacts(self) -> None:
         def stream(handler: BaseHTTPRequestHandler) -> None:
+            """Stream a response without a declared size until the client disconnects."""
             handler.send_response(200)
             handler.send_header("Content-Type", "text/html")
             handler.end_headers()

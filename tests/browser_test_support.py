@@ -1,4 +1,4 @@
-"""Shared support for the tests that read pages with --browser."""
+"""Prepare isolated browser sessions for the --browser tests."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ SHORT_TIMEOUT_HOOK = """from site2md import downloader
 
 downloader.REQUEST_TIMEOUT_SECONDS = 3
 """
-# Writes down, in order, each command that the build sends to the browser and each message that it reads from it.
+# Record browser commands and replies in order to check their timing.
 RECORD_DEVTOOLS_HOOK = """import json
 from pathlib import Path
 
@@ -74,7 +74,7 @@ _WINDOWS_PROCESS_QUERY = (
     "{ $_.CommandLine -and $_.CommandLine.Contains($env:SITE2MD_PROCESS_FOLDER) } "
     "| ForEach-Object { $_.ProcessId }"
 )
-# The browsers that this test process has started once. On a fresh CI runner a first start can take minutes.
+# Cache warm starts because first launch can take minutes on a fresh CI runner.
 _STARTED_BROWSERS: set[str] = set()
 
 
@@ -83,6 +83,7 @@ class BrowserTestCase(InstalledCliTestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        """Warm up the browser or skip locally if no browser is installed."""
         super().setUpClass()
         try:
             program = find_browser()
@@ -96,13 +97,13 @@ class BrowserTestCase(InstalledCliTestCase):
     def assert_failed_without_replacing_output(
         self, result: subprocess.CompletedProcess[str], output: Path
     ) -> None:
-        """Assert a failed build left the previous destination as it was, and reported one line without a traceback."""
+        """Check the build failed without replacing the file or printing a traceback."""
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(output.read_text(encoding="utf-8"), "previous")
         self.assertNotIn("Traceback", result.stderr)
 
     def assert_every_request_has_the_site2md_user_agent(self, server: RecordingServer) -> None:
-        """Assert that every request that the server received had the browser's own User-Agent followed by the site2md version."""
+        """Check that each browser request appends the site2md version to its User-Agent."""
         without_suffix = [
             user_agent
             for user_agent in server.user_agents
@@ -111,30 +112,43 @@ class BrowserTestCase(InstalledCliTestCase):
         self.assertEqual(without_suffix, [])
 
     def new_test_root(self) -> Path:
-        """Return a new folder for a test, with a folder for the temporary files of its runs, removed at the end."""
+        """Create an isolated root and register it for cleanup.
+
+        Returns:
+            Path: The test folder containing the run's temporary directory.
+        """
         root = Path(tempfile.mkdtemp(prefix="site2md_test_"))
         self.addCleanup(_remove_test_root, root)
         (root / TEMP_FOLDER).mkdir()
         return root
 
     def never_answers(self) -> Route:
-        """Return a route that doesn't answer until the test ends."""
+        """Simulate a server that accepts a request and stalls.
+
+        Returns:
+            Route: A handler that waits for test cleanup without replying.
+        """
         release = threading.Event()
         self.addCleanup(release.set)
 
         def route(handler: BaseHTTPRequestHandler) -> None:
+            """Wait for cleanup, with a timeout in case the test hangs."""
             release.wait(30)
 
         return route
 
     @staticmethod
     def temp_environment(root: Path) -> dict[str, str]:
-        """Return the variables that point every temporary file of a run to the temporary folder of a test root."""
+        """Keep browser and CLI temporary files under the test root.
+
+        Returns:
+            dict[str, str]: TMPDIR, TMP and TEMP pointing to the same temporary folder.
+        """
         folder = str(root / TEMP_FOLDER)
         return {"TMPDIR": folder, "TMP": folder, "TEMP": folder}
 
     def assert_no_browser_left(self, root: Path, *, kept: Sequence[str] = ()) -> None:
-        """Assert that no browser runs from a folder under root, and that the run left only `kept` in its temp folder."""
+        """Check for leftover browsers and unexpected files in the temporary folder."""
         # The processes of a browser end a moment after it does.
         deadline = time.monotonic() + 10
         running = _processes_naming(root)
@@ -148,7 +162,11 @@ class BrowserTestCase(InstalledCliTestCase):
 
 
 def _processes_naming(folder: Path) -> list[str]:
-    """Return the ids of the processes whose command line names the folder."""
+    """Find running processes that reference a folder.
+
+    Returns:
+        list[str]: Process IDs whose command lines contain the folder path.
+    """
     if sys.platform == "win32":
         result = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_PROCESS_QUERY],
@@ -178,7 +196,7 @@ def _remove_test_root(root: Path) -> None:
 
 
 def _start_once(program: str) -> None:
-    """Start the browser once and let it close, so that its slow first start counts against no test's timeout."""
+    """Warm up the browser so its first launch does not count against a test timeout."""
     if program in _STARTED_BROWSERS:
         return
     _STARTED_BROWSERS.add(program)

@@ -1,4 +1,4 @@
-"""Public-interface tests for structured extraction."""
+"""Test structured extraction through the public Python interface."""
 
 from __future__ import annotations
 
@@ -45,10 +45,15 @@ class ObservingExtractor:
     """Capture the converted document through the public provider interface."""
 
     def __init__(self) -> None:
+        """Start with no observed documents."""
         self.documents: list[ConvertedDocument] = []
 
     def extract(self, document: ConvertedDocument) -> Extraction:
-        """Return one schema-valid record with ordered multi-span provenance."""
+        """Record the document and select evidence from multiple nodes.
+
+        Returns:
+            Extraction: One schema-valid record with ordered source spans.
+        """
         self.documents.append(document)
         record_section = next(
             section
@@ -85,11 +90,16 @@ class SpanClaimingExtractor:
         record_spans: tuple[SourceSpan, ...] = (),
         diagnostic_spans: tuple[SourceSpan, ...] = (),
     ) -> None:
+        """Store the source spans to claim for the record and diagnostic."""
         self.record_spans = record_spans
         self.diagnostic_spans = diagnostic_spans
 
     def extract(self, document: ConvertedDocument) -> Extraction:
-        """Claim the configured spans, defaulting the record to the first node."""
+        """Claim the configured provenance, defaulting the record to the first node.
+
+        Returns:
+            Extraction: A record and any warning requested by the fixture.
+        """
         diagnostics: tuple[Diagnostic, ...] = ()
         if self.diagnostic_spans:
             diagnostics = (
@@ -596,6 +606,11 @@ Evidence.
         original_extract = observer.extract
 
         def extract_with_warning(document: ConvertedDocument) -> Extraction:
+            """Attach a field-order warning to the original extraction.
+
+            Returns:
+                Extraction: The original records and a warning about the first node.
+            """
             extracted = original_extract(document)
             return Extraction(
                 records=extracted.records,
@@ -627,7 +642,14 @@ Evidence.
 
     def test_error_diagnostic_discards_candidates_and_fails(self) -> None:
         class ErrorExtractor:
+            """Report an error alongside a candidate record."""
+
             def extract(self, document: ConvertedDocument) -> Extraction:
+                """Simulate a provider returning data despite an error.
+
+                Returns:
+                    Extraction: A record the caller must discard and its error diagnostic.
+                """
                 heading = document.sections[0].nodes[0]
                 return Extraction(
                     records=(
@@ -693,10 +715,18 @@ Evidence.
             with self.subTest(code=diagnostic.code):
 
                 class InvalidDiagnosticExtractor:
+                    """Expose an invalid diagnostic to the extraction boundary."""
+
                     def __init__(self, invalid: Diagnostic) -> None:
+                        """Keep the diagnostic under test."""
                         self.invalid = invalid
 
                     def extract(self, document: ConvertedDocument) -> Extraction:
+                        """Return the diagnostic without any candidate records.
+
+                        Returns:
+                            Extraction: An empty record set and the malformed diagnostic.
+                        """
                         return Extraction(records=(), diagnostics=(self.invalid,))
 
                 with (
@@ -731,15 +761,23 @@ Evidence.
             with self.subTest(value=value):
 
                 class InvalidExtractor:
+                    """Expose invalid record data to the extraction boundary."""
+
                     def __init__(
                         self,
                         invalid_value: object,
                         invalid_provenance: SourceSpan | None,
                     ) -> None:
+                        """Store the candidate value and optional invalid source span."""
                         self.invalid_value = invalid_value
                         self.invalid_provenance = invalid_provenance
 
                     def extract(self, document: ConvertedDocument) -> Extraction:
+                        """Construct a deliberately malformed candidate.
+
+                        Returns:
+                            Extraction: One candidate containing the supplied value and source span.
+                        """
                         span = self.invalid_provenance or document.sections[0].nodes[0].span
                         return Extraction(
                             records=(
@@ -814,7 +852,11 @@ Evidence.
 
 
 def _sample_markdown(endings: tuple[str, ...], *, trailing: bool) -> str:
-    """Join the sample lines, taking each ending in turn and repeating the cycle."""
+    """Cycle through the supplied line endings when joining the sample.
+
+    Returns:
+        str: Markdown with the requested trailing newline policy.
+    """
     last = len(SAMPLE_LINES) - 1
     return "".join(
         line + (endings[index % len(endings)] if trailing or index < last else "")

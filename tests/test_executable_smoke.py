@@ -1,4 +1,4 @@
-"""Tests for the executable smoke test's comparisons against the package."""
+"""Test the smoke checks that compare the standalone executable with the package."""
 
 from __future__ import annotations
 
@@ -24,10 +24,15 @@ class SmokeComparisonTests(unittest.TestCase):
     """Run the smoke steps against stand-ins for the executable."""
 
     def setUp(self) -> None:
+        """Prepare a temporary installation and working directory."""
         self.root, self.providers, self.work = new_smoke_workspace(self)
 
     def smoke(self, executable: Sequence[str], *, with_browser: bool = False) -> list[str]:
-        """Return the problems that the smoke steps report for a stand-in executable."""
+        """Run smoke checks against a stand-in executable.
+
+        Returns:
+            list[str]: Reported problems, or an empty list when all checks pass.
+        """
         return run_smoke(
             PACKAGE, executable, providers=self.providers, work=self.work, with_browser=with_browser
         )
@@ -76,7 +81,7 @@ class SmokeComparisonTests(unittest.TestCase):
         self.assertIn("exited 3", problems[0])
 
     def test_an_executable_that_ignores_the_provider_variable_is_reported(self) -> None:
-        # The package never reads SITE2MD_PROVIDER_PATH, so as an executable it can't find the provider.
+        # The package ignores SITE2MD_PROVIDER_PATH and therefore cannot find the provider.
         problems = self.smoke(PACKAGE)
 
         self.assertEqual(
@@ -102,13 +107,18 @@ class SmokeComparisonTests(unittest.TestCase):
 
 
 class BrowserSmokeTests(BrowserTestCase):
-    """Run the browser step against stand-ins for the executable, on a machine that has a browser."""
+    """Run the browser step against stand-ins for the executable when a browser is available."""
 
     def setUp(self) -> None:
+        """Prepare an isolated workspace for the browser smoke checks."""
         self.root, self.providers, self.work = new_smoke_workspace(self)
 
     def smoke(self, executable: Sequence[str]) -> list[str]:
-        """Return the problems that all the smoke steps, with the browser step, report for a stand-in."""
+        """Run the full smoke checks, including the browser step.
+
+        Returns:
+            list[str]: Reported problems, or an empty list when all checks pass.
+        """
         return run_smoke(
             PACKAGE, executable, providers=self.providers, work=self.work, with_browser=True
         )

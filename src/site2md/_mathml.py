@@ -1,4 +1,4 @@
-"""TeX for a `<math>` element: the author's source where the page holds it, else TeX built from the MathML."""
+"""Read a formula's original TeX or reconstruct it from MathML."""
 
 from __future__ import annotations
 
@@ -25,14 +25,21 @@ _TEX_ESCAPES = str.maketrans(
         "\u2064": None,
     }
 )
-# These start a TeX command or a space there, and writing them as TeX needs a choice that a rule can't make.
+# These characters need context because they can introduce TeX commands or spaces.
 _NO_RULE_CHARACTERS = re.compile(r"[\\^~]")
-# MathML trims the text of a token and joins its inner whitespace, and these are the characters it means.
+# MathML collapses only these whitespace characters in a token.
 _MATHML_WHITESPACE = re.compile(r"[ \t\r\n]+")
 
 
 def _token(element: Tag) -> str | None:
-    """Return the TeX of an `mi`, `mn`, `mo` or `mtext`, or None when it has no rule."""
+    """Translate one MathML token into TeX.
+
+    Args:
+        element: An identifier, number, operator or text element.
+
+    Returns:
+        str | None: Escaped TeX, or None for unsupported styles or characters.
+    """
     variant = element.get("mathvariant")
     # Only double-struck letters have a rule: any other variant would change how the formula looks.
     if element.find(True) is not None or (
@@ -54,7 +61,14 @@ def _token(element: Tag) -> str | None:
 
 
 def _convert(element: Tag) -> str | None:
-    """Return the TeX of a MathML element, or None when it or anything inside it has no rule."""
+    """Translate a MathML subtree into TeX.
+
+    Args:
+        element: Root of the presentation subtree.
+
+    Returns:
+        str | None: The complete formula, or None if any part is unsupported.
+    """
     if element.name in _TOKEN_NAMES:
         return _token(element)
     children: list[Tag] = []
@@ -83,7 +97,7 @@ def _convert(element: Tag) -> str | None:
         return f"\\frac{arguments[0]}{arguments[1]}"
     if element.name == "mroot":
         return f"\\sqrt[{parts[1]}]{arguments[0]}"
-    # A base that is more than one token needs braces, so that the script is not read as belonging to its last one.
+    # Braces bind the script to the whole base when it contains multiple tokens.
     base = parts[0] if children[0].name in _TOKEN_NAMES else arguments[0]
     if element.name == "msub":
         return f"{base}_{arguments[1]}"
@@ -93,7 +107,14 @@ def _convert(element: Tag) -> str | None:
 
 
 def math_to_tex(math: Tag) -> str | None:
-    """Return the TeX of a `<math>` element, or None when the page has no TeX for it and MathML has no rule."""
+    """Prefer the author's TeX annotation over a MathML conversion.
+
+    Args:
+        math: The math element to read.
+
+    Returns:
+        str | None: Original or reconstructed TeX, or None if neither is available.
+    """
     source = math.find("annotation", attrs={"encoding": "application/x-tex"})
     if isinstance(source, Tag) and source.get_text().strip():
         return source.get_text().strip()

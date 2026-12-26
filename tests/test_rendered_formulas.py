@@ -1,4 +1,4 @@
-"""Installed-command tests for formulas that a page holds as rendered output: MathJax, KaTeX and MathML."""
+"""Test conversion of formulas rendered by MathJax, KaTeX and MathML."""
 
 from __future__ import annotations
 
@@ -209,7 +209,7 @@ READ_BACK_PARAGRAPH = (
 
 
 class RenderedFormulaTests(PageBuildTestCase):
-    """Convert pages with rendered formulas through the installed command, down both routes of the converter."""
+    """Check both ways the installed command converts rendered formulas."""
 
     def assert_converts(self, paragraphs: str, markdown: str) -> None:
         """Check that a local build, with and without a second parse, writes this Markdown."""
@@ -262,7 +262,7 @@ class RenderedFormulaTests(PageBuildTestCase):
 
     def test_an_extractor_reads_a_converted_formula_whole(self) -> None:
         built = self.build_local(PAGE_START + READ_BACK_PARAGRAPH + PAGE_END)
-        # The Extractor's test helper wants a first node in the first section, so the source marker goes.
+        # Remove the source marker so the Extractor sees a node in the first section.
         body = built.removeprefix("\n\n<!-- Source: index.html -->\n\n").removesuffix("\n\n---\n\n")
 
         document = read_document(f"# Formulas\n\n{body}\n")

@@ -36,6 +36,12 @@ class _BuildConsole:
     """
 
     def __init__(self, *, use_stderr: bool, with_progress: bool) -> None:
+        """Choose the output stream and whether plain text can bypass Rich.
+
+        Args:
+            use_stderr: Send build diagnostics to standard error to leave stdout for JSON.
+            with_progress: Use Rich for all output while a progress bar is visible.
+        """
         self._use_stderr = use_stderr
         # Both variables can make Rich treat a pipe or a file as a terminal.
         self._is_plain = (
@@ -45,7 +51,11 @@ class _BuildConsole:
 
     @property
     def rich(self) -> Console:
-        """Return the Rich console, created at its first use."""
+        """Return the Rich console, created at its first use.
+
+        Returns:
+            Console: The cached console for the chosen output stream.
+        """
         if self._rich is None:
             # Imported here so that a build that prints only plain lines never loads Rich.
             from rich.console import Console
@@ -54,7 +64,13 @@ class _BuildConsole:
         return self._rich
 
     def print(self, template: str, *values: object, soft_wrap: bool = False) -> None:
-        """Print one message: build's own markup in the template, and the values for its {}, as they are."""
+        """Render a trusted message template with literal field values.
+
+        Args:
+            template: Message with style tags and empty brace placeholders.
+            *values: Values inserted after markup processing.
+            soft_wrap: Keep long paths and other messages on a single line.
+        """
         texts = [str(value) for value in values]
         stream = sys.stderr if self._use_stderr else sys.stdout
         if self._is_plain and not _is_terminal(stream):
@@ -66,7 +82,15 @@ class _BuildConsole:
         self.rich.print(self._rich_message(template, texts), soft_wrap=soft_wrap)
 
     def _rich_message(self, template: str, texts: Sequence[str]) -> Text:
-        """Return the message with its markup read and its values put in after, so that Rich never reads them."""
+        """Style the template before inserting untrusted text.
+
+        Args:
+            template: Rich markup with empty brace placeholders.
+            texts: Literal replacements in placeholder order.
+
+        Returns:
+            Text: A highlighted message that preserves literal characters in every field.
+        """
         message = self.rich.render_str(
             _fill(template, [_PLACEHOLDER * len(text) for text in texts]),
             emoji=False,
@@ -77,14 +101,21 @@ class _BuildConsole:
         message.plain = "".join(
             next(characters) if char == _PLACEHOLDER else char for char in message.plain
         )
-        # Highlight the message as Rich does a string, with the markup's styles over the highlight's.
+        # Apply markup styles over Rich's automatic highlighting.
         highlighted = self.rich.highlighter(message.plain)
         highlighted.copy_styles(message)
         return highlighted
 
 
 def _is_terminal(stream: TextIO) -> bool:
-    """Return whether a stream writes to a terminal."""
+    """Check whether a stream writes to a terminal.
+
+    Args:
+        stream: Output stream to check.
+
+    Returns:
+        bool: True for terminal streams, excluding the Windows null device.
+    """
     if not stream.isatty():
         return False
     if sys.platform == "win32":
@@ -99,7 +130,18 @@ def _is_terminal(stream: TextIO) -> bool:
 
 
 def _fill(template: str, fields: Sequence[str]) -> str:
-    """Return the template with each {} replaced by the next field."""
+    """Replace consecutive brace pairs with literal text.
+
+    Args:
+        template: Template containing one brace pair per field.
+        fields: Replacement strings in display order.
+
+    Returns:
+        str: The complete message with all fields inserted.
+
+    Raises:
+        ValueError: If the field and placeholder counts differ.
+    """
     pieces = template.split("{}")
     return pieces[0] + "".join(
         field + piece for field, piece in zip(fields, pieces[1:], strict=True)
@@ -107,7 +149,16 @@ def _fill(template: str, fields: Sequence[str]) -> str:
 
 
 def _plain_line(template: str, texts: Sequence[str], *, soft_wrap: bool) -> str | None:
-    """Return the line that Rich prints for a message away from a terminal, or None if only Rich can tell."""
+    """Determine whether a message can be printed without loading Rich.
+
+    Args:
+        template: Styled template for a build message.
+        texts: Literal replacements in placeholder order.
+        soft_wrap: Allow lines longer than the terminal width.
+
+    Returns:
+        str | None: The unstyled line, or None when Rich must render it.
+    """
     tags = _STYLE_TAGS.findall(template)
     stripped = _STYLE_TAGS.sub("", template)
     line = _fill(stripped, texts)
@@ -122,8 +173,7 @@ def _plain_line(template: str, texts: Sequence[str], *, soft_wrap: bool) -> str 
     ):
         return None
     if not soft_wrap:
-        # Rich wraps at COLUMNS, or else at the width of a terminal on a standard stream, or else at
-        # 80 columns. On an old Windows console it wraps up to two columns earlier.
+        # Rich can wrap up to two columns early on legacy Windows consoles.
         columns = os.environ.get("COLUMNS", "")
         if columns.isdigit():
             width = int(columns)
@@ -150,7 +200,18 @@ def _preload_extraction() -> None:
 def _progress_bar(
     console: _BuildConsole, description: str, total: int, *, is_shown: bool
 ) -> Iterator[Callable[[], None]]:
-    """Draw a progress bar on the console while the block runs, and yield the function that advances it."""
+    """Display build progress while a block of work runs.
+
+    Args:
+        console: Console used by the build.
+        description: Label displayed beside the progress bar.
+        total: Number of steps to complete.
+        is_shown: Enable the progress bar.
+
+    Returns:
+        Iterator[Callable[[], None]]: A callback that advances one step or does nothing when
+            progress is hidden.
+    """
     if not is_shown:
         yield lambda: None
         return
@@ -196,23 +257,24 @@ def build(
         include_query: Include query-bearing links discovered in site mode.
         max_total_size_mib: Positive traversal body budget (default: 250).
         max_page_size_mib: Positive MiB limit for one remote page (default: 25).
-        browser: Read the page from an installed Chrome, Edge or Chromium after its scripts have run,
-            so that content a script adds is there. Page mode only. Set SITE2MD_BROWSER to the path of
-            a browser to use that one. The browser loads everything the page asks for, from other hosts
-            too, and nothing is blocked or checked against robots.txt. As in a plain fetch, only a 2xx
-            HTML page is converted, an HTTPS-to-HTTP redirect is refused, and the 30-second timeout and
-            --max-page-size-mib apply. It doesn't hide the automation, answer a browser check, or click,
-            type or scroll.
+        browser: Read the page from an installed Chrome, Edge or Chromium after its scripts have
+            run, so that content a script adds is there. Page mode only. Set SITE2MD_BROWSER to the
+            path of a browser to use that one. The browser loads everything the page asks for, from
+            other hosts too, and nothing is blocked or checked against robots.txt. As in a plain
+            fetch, only a 2xx HTML page is converted, an HTTPS-to-HTTP redirect is refused, and the
+            30-second timeout and --max-page-size-mib apply. It doesn't hide the automation, answer
+            a browser check, or click, type or scroll.
         wait_for: With --browser, read the page as soon as an element matches this CSS selector, in
-            real time, so a page that keeps a request open is read too. The build fails if no element
-            matches within 30 seconds, and before any request if the browser rejects the selector.
-        browser_profile: With --browser, use this existing folder as the browser's profile and leave it
-            as the browser leaves it, to read a page that only signed-in visitors get. Start the same
-            browser once with --user-data-dir=FOLDER, sign in to the site and close the browser; later
-            builds have that session. site2md has no window of its own for signing in. The folder can't
-            be the browser's everyday profile, which Chrome refuses to debug, and no other browser may
-            have it open. Nothing is ever copied out of it, also not with --keep-temp. Use it only on
-            sites whose terms allow automated access.
+            real time, so a page that keeps a request open is read too. The build fails if no
+            element matches within 30 seconds, and before any request if the browser rejects the
+            selector.
+        browser_profile: With --browser, use this existing folder as the browser's profile and leave
+            it as the browser leaves it, to read a page that only signed-in visitors get. Start the
+            same browser once with --user-data-dir=FOLDER, sign in to the site and close the
+            browser; later builds have that session. site2md has no window of its own for signing
+            in. The folder can't be the browser's everyday profile, which Chrome refuses to debug,
+            and no other browser may have it open. Nothing is ever copied out of it, also not with
+            --keep-temp. Use it only on sites whose terms allow automated access.
         progress: Draw a progress bar. Pass --no-progress to skip it, for scripts and benchmarks.
         extract: Extractor ID. After saving the Markdown, run this Extractor on exactly the
             saved file in the same process, and write the extraction result to standard output.
@@ -285,8 +347,7 @@ def build(
         sys.exit(1)
 
     if extract is not None:
-        # The extraction modules take tens of milliseconds to load, which fits into the time
-        # that the build spends waiting for the network and the disk.
+        # Load the extraction modules while the build waits for network or disk I/O.
         threading.Thread(target=_preload_extraction, daemon=True).start()
 
     if is_remote:

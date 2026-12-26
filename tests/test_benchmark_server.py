@@ -1,4 +1,4 @@
-"""Tests for the local server that hosts the benchmark's fixtures."""
+"""Test the local HTTP server that hosts benchmark fixtures."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class FixtureServerTests(unittest.TestCase):
         self.assertEqual(times, sorted(times))
 
     def test_requests_in_quick_succession_get_different_times(self) -> None:
-        # time.monotonic() ticks every 15.6 ms on Windows under Python 3.12, so quick requests would share a time.
+        # On Windows, Python 3.12's 15.6 ms monotonic ticks can group several requests together.
         with FixtureServer({"/a": b"a"}) as server:
             for _ in range(30):
                 _get(server.origin + "/a")
@@ -57,7 +57,11 @@ class FixtureServerTests(unittest.TestCase):
 
 
 def _get(url: str) -> tuple[int, str, str]:
-    """Return the status, content type and body of one response."""
+    """Read a response from the local fixture server.
+
+    Returns:
+        tuple[int, str, str]: HTTP status, content type and UTF-8 body, including error responses.
+    """
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=10) as response:

@@ -1,4 +1,4 @@
-"""Tests for comparing a tool's output with the benchmark reference."""
+"""Test comparisons between a tool's output and the benchmark reference."""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ class FirstDifferenceTests(unittest.TestCase):
 
 
 class UnorderedDifferenceTests(unittest.TestCase):
-    """Check that a crawl's output may come in any order but must hold exactly the reference records."""
+    """Check that a crawl returns exactly the reference records in any order."""
 
     def test_the_reference_in_another_order_matches(self) -> None:
         self.assertIsNone(unordered_difference(f"[{ANTARCTICA_TEXT}, {ANDORRA_TEXT}]", REFERENCE))

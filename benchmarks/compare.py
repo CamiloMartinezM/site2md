@@ -9,7 +9,11 @@ from benchmarks._types import JsonValue
 
 
 def _difference(actual: JsonValue, expected: JsonValue, path: str) -> str | None:
-    """Return the first difference between two parsed values, or None when they match."""
+    """Compare parsed values recursively, preserving numeric types.
+
+    Returns:
+        str | None: The path and details of the first mismatch, or None for a match.
+    """
     # type() rather than isinstance: 468 must not match 468.0, nor True match 1.
     if type(actual) is not type(expected):
         return (
@@ -38,10 +42,13 @@ def _difference(actual: JsonValue, expected: JsonValue, path: str) -> str | None
 
 
 def first_difference(output_text: str, expected: JsonValue) -> str | None:
-    """Return the first difference between a tool's JSON output and the reference.
+    """Compare JSON output with the reference in record order.
 
-    Both sides are compared after parsing, so whitespace, key order and number
-    notation are ignored, while number types and record order are not.
+    Whitespace, object key order and number notation can differ. Numeric types and record order must
+    match.
+
+    Returns:
+        str | None: The first mismatch or decoding error, or None for a match.
     """
     try:
         actual: JsonValue = json.loads(output_text)
@@ -51,10 +58,13 @@ def first_difference(output_text: str, expected: JsonValue) -> str | None:
 
 
 def unordered_difference(output_text: str, expected: JsonValue) -> str | None:
-    """Return what keeps a tool's JSON output from holding exactly the reference records in any order, if anything.
+    """Compare crawl results independently of page order.
 
-    Crawlers visit pages in different orders, but a repeated page would repeat its records. Records are
-    compared through their canonical JSON, which keeps number types apart: 468 is not 468.0.
+    Canonical JSON preserves numeric types and duplicate counts across crawl orders.
+
+    Returns:
+        str | None: A description of invalid, missing, unexpected or repeated records, or None for a
+            match.
     """
     try:
         actual: JsonValue = json.loads(output_text)

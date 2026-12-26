@@ -1,3 +1,5 @@
+"""Read a single local benchmark page with Crawl4AI's HTTP strategy."""
+
 from __future__ import annotations
 
 import asyncio
@@ -19,6 +21,7 @@ SCHEMA = {
 
 
 async def main() -> None:
+    """Print the country records from one page as JSON."""
     config = CrawlerRunConfig(extraction_strategy=JsonCssExtractionStrategy(SCHEMA))
     async with AsyncWebCrawler(crawler_strategy=AsyncHTTPCrawlerStrategy()) as crawler:
         result = await crawler.arun(sys.argv[1], config=config)

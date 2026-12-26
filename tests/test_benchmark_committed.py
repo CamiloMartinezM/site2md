@@ -1,4 +1,4 @@
-"""Tests for the committed benchmark files, including those that later tickets add."""
+"""Check the committed benchmark results and tool definitions."""
 
 from __future__ import annotations
 
@@ -17,7 +17,11 @@ class CommittedBenchmarksTests(unittest.TestCase):
 
     @staticmethod
     def _strings(value: JsonValue) -> Iterator[str]:
-        """Yield every string, key or value, in a parsed JSON document."""
+        """Walk a parsed JSON document recursively.
+
+        Returns:
+            Iterator[str]: An iterator over its keys and string values.
+        """
         if isinstance(value, str):
             yield value
         elif isinstance(value, dict):
@@ -30,9 +34,13 @@ class CommittedBenchmarksTests(unittest.TestCase):
 
     @staticmethod
     def _offenders(result: dict[str, JsonValue]) -> list[str]:
-        """Return the strings of a results file that name a path or a machine."""
+        """Check for machine-specific paths in the results.
+
+        Returns:
+            list[str]: Suspicious strings, excluding valid crawl paths on the fixture server.
+        """
         absolute_path = re.compile(r"^[A-Za-z]:[\\/]|^/|\\\\|/Users/|/home/|\\Users\\")
-        # The pages that a crawl fetched are paths on the fixture server, so they start with a slash.
+        # Paths on the fixture server legitimately start with a slash.
         crawl = result.get("crawl")
         pages = crawl.get("extra_pages") if isinstance(crawl, dict) else None
         server_paths = {str(page) for page in pages} if isinstance(pages, list) else set()
@@ -67,6 +75,7 @@ class Crawl4aiToolTests(unittest.TestCase):
     """Check what the crawl4ai definition promises, since CI cannot install crawl4ai to see it."""
 
     def setUp(self) -> None:
+        """Load the pinned crawl4ai tool definition."""
         self.tool = load_tool(TOOLS_DIRECTORY / "crawl4ai")
 
     def test_it_is_pinned_to_one_exact_version(self) -> None:
@@ -92,6 +101,7 @@ class Site2mdToolsTests(unittest.TestCase):
     ARCHIVE_SHA256 = "5f8056850556d57b4f984393c3aca9b714b61186457cc040e5ef49625d0a0ae7"
 
     def setUp(self) -> None:
+        """Load the package and standalone executable definitions."""
         self.package = load_tool(TOOLS_DIRECTORY / "site2md")
         self.executable = load_tool(TOOLS_DIRECTORY / "site2md-executable")
 
@@ -133,7 +143,7 @@ class Site2mdToolsTests(unittest.TestCase):
     def test_both_entries_count_the_same_extractor_files_and_so_the_same_lines(self) -> None:
         for task in ("page", "crawl"):
             with self.subTest(task=task):
-                # The executable names the package's Extractor files by a path through the sibling folder.
+                # The executable references the package's Extractor through a sibling folder.
                 self.assertEqual(
                     [
                         (self.executable.directory / name).resolve()
@@ -170,7 +180,11 @@ class Site2mdToolsTests(unittest.TestCase):
 
 
 def _unformatted(source: str) -> str:
-    """Stand in for the formatter, since these files are already formatted."""
+    """Skip formatting while checking line counts.
+
+    Returns:
+        str: The input source unchanged.
+    """
     return source
 
 

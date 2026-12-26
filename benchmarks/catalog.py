@@ -32,7 +32,7 @@ _SUFFIX_KINDS: Mapping[str, SourceKind] = {
 
 @dataclass(frozen=True)
 class Step:
-    """One command of a solution, as a user types it."""
+    """Describe one solution command and its optional Python source file."""
 
     run: str
     # A Python file that the command runs: its formatted lines count instead of the command.
@@ -41,7 +41,7 @@ class Step:
 
 @dataclass(frozen=True)
 class Solution:
-    """A tool's solution to one task."""
+    """Describe the steps and files that solve one task."""
 
     steps: tuple[Step, ...]
     # Other files that the solution needs, such as site2md's benchmark Extractor.
@@ -52,7 +52,7 @@ class Solution:
 
 @dataclass(frozen=True)
 class Footnote:
-    """A note on one column of a tool's table row."""
+    """Attach a note to one column of a tool's report row."""
 
     column: FootnoteColumn
     text: str
@@ -60,7 +60,7 @@ class Footnote:
 
 @dataclass(frozen=True)
 class Tool:
-    """A benchmarked tool: its pinned install, its solutions and its footnotes."""
+    """Describe a pinned installation, its solutions and the notes used in reports."""
 
     id: str
     directory: Path
@@ -72,7 +72,7 @@ class Tool:
     tasks: Mapping[TaskName, Solution]
     # Commands, as argument lists, that run after the requirements and before the size is measured.
     install: tuple[tuple[str, ...], ...] = ()
-    # Commands that run after the size is measured, such as installing site2md's benchmark Extractor.
+    # Measure the installation before setup adds tools such as the benchmark Extractor.
     setup: tuple[tuple[str, ...], ...] = ()
     # Folders of the environment directory to put on PATH, besides the Python environment's own.
     path: tuple[str, ...] = ()
@@ -83,19 +83,31 @@ class Tool:
 
 
 def _strings(value: JsonValue, where: str) -> tuple[str, ...]:
-    """Return a JSON array of strings."""
+    """Validate a JSON array of strings.
+
+    Returns:
+        tuple[str, ...]: The strings in their original order.
+    """
     return tuple(expect_string(item, f"{where} items") for item in expect_list(value, where))
 
 
 def _commands(value: JsonValue, where: str) -> tuple[tuple[str, ...], ...]:
-    """Return a JSON array of argument lists."""
+    """Validate the commands in a tool definition.
+
+    Returns:
+        tuple[tuple[str, ...], ...]: Each command's arguments in execution order.
+    """
     return tuple(_strings(item, f"{where} items") for item in expect_list(value, where))
 
 
 def _check_keys(
     data: Mapping[str, JsonValue], *, required: Sequence[str], optional: Sequence[str], where: str
 ) -> None:
-    """Reject missing and unknown keys, naming each."""
+    """Check a tool definition against the allowed keys.
+
+    Raises:
+        ValueError: If a required key is missing or a key is unknown.
+    """
     for key in required:
         if key not in data:
             raise ValueError(f"{where}: missing key '{key}'")
@@ -105,7 +117,11 @@ def _check_keys(
 
 
 def _step(value: JsonValue, where: str) -> Step:
-    """Read one step of a solution."""
+    """Read one step of a solution.
+
+    Returns:
+        Step: The command and any Python file that counts in its place.
+    """
     data = expect_object(value, where)
     _check_keys(data, required=("run",), optional=("file",), where=where)
     file = data.get("file")
@@ -116,7 +132,14 @@ def _step(value: JsonValue, where: str) -> Step:
 
 
 def _solution(value: JsonValue, directory: Path, where: str) -> Solution:
-    """Read one solution and check that every file it names exists."""
+    """Check the steps and files of one benchmark task.
+
+    Returns:
+        Solution: The validated steps, supporting files and output location.
+
+    Raises:
+        ValueError: If the solution has no steps or names a missing file.
+    """
     data = expect_object(value, where)
     _check_keys(data, required=("steps",), optional=("files", "output_file"), where=where)
     steps = tuple(
@@ -138,7 +161,14 @@ def _solution(value: JsonValue, directory: Path, where: str) -> Solution:
 
 
 def _footnote(value: JsonValue, where: str) -> Footnote:
-    """Read one footnote and check the column it names."""
+    """Check a footnote against the report columns.
+
+    Returns:
+        Footnote: The validated column and associated note.
+
+    Raises:
+        ValueError: If the footnote names an unknown column.
+    """
     data = expect_object(value, where)
     _check_keys(data, required=("column", "text"), optional=(), where=where)
     named = expect_string(data["column"], f"{where}.column")
@@ -149,7 +179,14 @@ def _footnote(value: JsonValue, where: str) -> Footnote:
 
 
 def _count_file(path: Path, format_python: PythonFormatter) -> LineCount:
-    """Count one file by the rules for its type, naming the file when it can't be counted."""
+    """Apply the counting rules for a source file's extension.
+
+    Returns:
+        LineCount: The counted lines and any exclusions for the local server.
+
+    Raises:
+        HarnessError: If the file type is unsupported or the contents cannot be counted.
+    """
     kind = _SUFFIX_KINDS.get(path.suffix)
     if kind is None:
         raise HarnessError(
@@ -162,7 +199,15 @@ def _count_file(path: Path, format_python: PythonFormatter) -> LineCount:
 
 
 def _read_tool(directory: Path) -> Tool:
-    """Read one tool folder's `tool.json`, raising an error that names what is wrong with it."""
+    """Read and validate a tool's `tool.json`.
+
+    Returns:
+        Tool: The pinned installation, benchmark tasks and reporting options.
+
+    Raises:
+        ValueError: If the definition is unreadable or has invalid fields.
+        TypeError: If a field has the wrong JSON type.
+    """
     where = f"{directory.name}/tool.json"
     try:
         loaded = json.loads((directory / "tool.json").read_text(encoding="utf-8"))
@@ -214,23 +259,43 @@ def _read_tool(directory: Path) -> Tool:
 
 
 def tool_ids() -> tuple[str, ...]:
-    """Return the ids of the tool folders, in name order."""
+    """Discover tool directories containing a definition.
+
+    Returns:
+        tuple[str, ...]: Directory names in alphabetical order.
+    """
     return tuple(
         sorted(path.name for path in TOOLS_DIRECTORY.iterdir() if (path / "tool.json").is_file())
     )
 
 
 def load_tool(directory: Path) -> Tool:
-    """Load and validate one tool folder's `tool.json`, reporting a malformed one as a harness error."""
+    """Load a tool definition for the harness.
+
+    Returns:
+        Tool: The validated tool and its solutions.
+
+    Raises:
+        HarnessError: If the tool definition is unreadable or invalid.
+    """
     try:
         return _read_tool(directory)
     except (ValueError, TypeError) as error:
-        # ValueError: a bad value or key. TypeError: a value of the wrong JSON type, from the expect_* helpers.
+        # A field may have an invalid value or key (ValueError) or the wrong JSON type (TypeError).
         raise HarnessError(str(error)) from error
 
 
 def count_solution(tool: Tool, task: TaskName, *, format_python: PythonFormatter) -> LineCount:
-    """Count a solution: one line per command, plus the lines of every file it needs."""
+    """Count command lines and source files for a benchmark task.
+
+    Args:
+        tool: Tool whose files and steps count toward the total.
+        task: Page or crawl solution to count.
+        format_python: Formatter used before counting Python lines.
+
+    Returns:
+        LineCount: The total and the lines excluded for the local server.
+    """
     solution = tool.tasks[task]
     parts = [
         LineCount(1, ())

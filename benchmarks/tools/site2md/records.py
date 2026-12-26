@@ -1,3 +1,5 @@
+"""Print only the record values from a site2md benchmark result."""
+
 from __future__ import annotations
 
 import json

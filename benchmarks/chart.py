@@ -1,4 +1,4 @@
-"""Render the README chart: two bars per tool, its install size and the time of the page task, as an SVG."""
+"""Render a themed SVG comparing installation sizes and page runtimes."""
 
 from __future__ import annotations
 
@@ -10,11 +10,9 @@ from benchmarks._types import ChartTheme, ToolResult
 from benchmarks.catalog import Tool
 from benchmarks.report import measured_tools, size_text
 
-# The tool the README is about: the chart sets its name and values in bold. It is site2md's executable, and the
-# package stays in the tables only (#72).
+# The README highlights the executable and shows the Python package only in the tables (#72).
 SUBJECT = "site2md-executable"
-# Blue for install size and orange for time. The dataviz skill's validator passes each pair, for colour-blind
-# readers and for 3:1 contrast, on GitHub's page colours: light on #ffffff and dark on #0d1117.
+# Blue and orange stay distinguishable and meet 3:1 contrast on both GitHub backgrounds.
 _SIZE_COLOURS: Mapping[ChartTheme, str] = {"light": "#2A78D6", "dark": "#3987E5"}
 _TIME_COLOURS: Mapping[ChartTheme, str] = {"light": "#EB6834", "dark": "#D95926"}
 _TEXT_COLOURS: Mapping[ChartTheme, str] = {"light": "#333333", "dark": "#C9D1D9"}
@@ -32,13 +30,13 @@ _ROW_HEIGHT = _PAIR_HEIGHT + 12
 _LEGEND_HEIGHT = 24
 _SWATCH = 10
 _GAP = 8
-# shortcut: label widths are estimated at 7.5 px a character, not measured; use a font library if a label clips.
+# An estimate keeps label layout independent of local font installations.
 _CHARACTER_WIDTH = 7.5
 
 
 @dataclass(frozen=True)
 class _Row:
-    """One tool's pair of bars: its name, install size in bytes and mean time in seconds."""
+    """Pair one tool's installation size in bytes with its mean runtime in seconds."""
 
     name: str
     size_bytes: int
@@ -47,7 +45,11 @@ class _Row:
 
 
 def _rows(tools: Sequence[Tool], results: Mapping[str, ToolResult]) -> list[_Row]:
-    """List the rows, smallest install first: only charted tools whose output matches the reference have one."""
+    """Select chart entries whose page output matches the reference.
+
+    Returns:
+        list[_Row]: Eligible tools ordered by increasing installation size.
+    """
     rows = [
         _Row(
             tool.name,
@@ -62,18 +64,26 @@ def _rows(tools: Sequence[Tool], results: Mapping[str, ToolResult]) -> list[_Row
 
 
 def _time_text(seconds: float) -> str:
-    """Show a mean time in milliseconds below one second and in seconds above, as the README's table does."""
+    """Format mean runtime to match the README table.
+
+    Returns:
+        str: Milliseconds for times below one second, otherwise seconds.
+    """
     return f"{seconds * 1000:.0f} ms" if seconds < 1 else f"{seconds:.2f} s"
 
 
 def render_chart(
     tools: Sequence[Tool], results: Mapping[str, ToolResult], theme: ChartTheme
 ) -> str:
-    """Render the horizontal bar chart as an SVG, in the colours of one theme."""
+    """Draw the installation sizes and page runtimes for one theme.
+
+    Returns:
+        str: An SVG with each measure scaled to its largest value.
+    """
     rows = _rows(tools, results)
     size_labels = [size_text(row.size_bytes) for row in rows]
     time_labels = [_time_text(row.seconds) for row in rows]
-    # Each measure has its own unit, so each is scaled to its own largest value and nothing suggests a shared axis.
+    # Scale each measure separately because installation size and time use different units.
     longest_size = max((row.size_bytes for row in rows), default=1)
     longest_time = max((row.seconds for row in rows), default=1)
     left = max((len(row.name) for row in rows), default=0) * _CHARACTER_WIDTH + _GAP

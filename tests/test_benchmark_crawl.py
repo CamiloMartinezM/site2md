@@ -1,4 +1,4 @@
-"""Tests for the crawl task's generated site and for reading a crawl from the server's request log."""
+"""Check the generated crawl site and the interpretation of its request log."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ class BuildSiteTests(unittest.TestCase):
     """Check the layout, the countries and the links of the generated site."""
 
     def setUp(self) -> None:
+        """Generate the local site from the countries fixture."""
         self.page = make_page(count=COUNTRY_COUNT)
         self.site = build_site(self.page)
 
@@ -189,12 +190,20 @@ class ShortestGapTests(unittest.TestCase):
 
 
 def _html(site: CrawlSite, path: str) -> str:
-    """Return one generated page."""
+    """Read one generated page.
+
+    Returns:
+        str: The page's HTML decoded as UTF-8.
+    """
     return site.pages[path].decode("utf-8")
 
 
 def _depths(site: CrawlSite) -> dict[str, int]:
-    """Return how many links lead from the entry page to each page, found breadth first."""
+    """Follow links from the entry page.
+
+    Returns:
+        dict[str, int]: Each reachable page path mapped to its minimum distance in links.
+    """
     depths = {START_PATH: 0}
     queue = [START_PATH]
     for path in queue:

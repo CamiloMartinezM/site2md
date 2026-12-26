@@ -10,7 +10,11 @@ from benchmarks.catalog import Footnote, Solution, Step, Tool
 
 
 def _country_block(number: int) -> str:
-    """Write one country block as the page copy does."""
+    """Format a numbered country for the benchmark fixture.
+
+    Returns:
+        str: A country block using the page copy's HTML structure.
+    """
     block = f"""
 <div class="col-md-4 country">
     <h3 class="country-name">
@@ -28,7 +32,11 @@ def _country_block(number: int) -> str:
 
 
 def make_page(*, count: int = 43) -> str:
-    """Return a page copy with a menu, an attribution link and `count` countries, as the real page has them."""
+    """Build a countries page for the benchmark tests.
+
+    Returns:
+        str: HTML with a menu, an attribution link and the requested number of country blocks.
+    """
     return f"""<!doctype html>
 <html><head><title>Countries</title><link href="/static/css/styles.css" rel="stylesheet"></head>
 <body>
@@ -63,7 +71,11 @@ def make_tool(
     has_crawl_solution: bool = False,
     in_chart: bool = True,
 ) -> Tool:
-    """Return a tool that has only the fields the renderers read."""
+    """Build a tool definition for the renderers.
+
+    Returns:
+        Tool: A tool with the supplied footnotes and optional crawl solution.
+    """
     return Tool(
         id=tool_id,
         directory=Path(),
@@ -85,7 +97,11 @@ def make_crawl(
     counted: int = 33,
     local_only: tuple[str, ...] = (),
 ) -> CrawlResult:
-    """Return a crawl result with the values a test cares about."""
+    """Build a sample crawl result.
+
+    Returns:
+        CrawlResult: Crawl measurements and the comparison with the expected pages.
+    """
     return {
         "matches": matches,
         "extra_pages": list(extra_pages),
@@ -107,7 +123,11 @@ def make_result(
     date: str = "2026-11-06",
     crawl: CrawlResult | None = None,
 ) -> ToolResult:
-    """Return a results file's content with the values a test cares about."""
+    """Build a sample benchmark result.
+
+    Returns:
+        ToolResult: Measurements and correctness data for one tool, including any crawl result.
+    """
     result: ToolResult = {
         "version": version,
         "date": date,

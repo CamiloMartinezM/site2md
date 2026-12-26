@@ -1,4 +1,4 @@
-"""Installed-command tests of the build progress bar and its --no-progress option."""
+"""Check the build progress bar and the --no-progress option."""
 
 from __future__ import annotations
 
@@ -23,7 +23,11 @@ class BuildProgressTests(InstalledCliTestCase):
 
     @staticmethod
     def written(output: Path) -> bytes | None:
-        """Return the bytes of the output file, or None when the build left none."""
+        """Read a build's output if it exists.
+
+        Returns:
+            bytes | None: File contents, or None if the build produced no file.
+        """
         return output.read_bytes() if output.is_file() else None
 
     def assert_option_only_hides_the_bar(

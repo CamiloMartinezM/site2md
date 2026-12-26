@@ -1,4 +1,4 @@
-"""Installer integration tests for site2md."""
+"""Exercise the site2md installer."""
 
 from __future__ import annotations
 
