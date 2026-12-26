@@ -43,6 +43,8 @@ def extract(
     """
     if output is not None and not output.parent.is_dir():
         _extract_failure(f"output folder does not exist: {output.parent}")
+    if output is not None and output.is_dir():
+        _extract_failure(f"output is a directory: {output}")
     try:
         warnings = write_extraction(
             extractor_id,

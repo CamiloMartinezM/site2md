@@ -255,11 +255,21 @@ def build(
             soft_wrap=True,
         )
         sys.exit(1)
+    if output.is_dir():
+        console.print(
+            "[red]Error writing output:[/red] '{}' is a directory.", output, soft_wrap=True
+        )
+        sys.exit(1)
     if extract_output is not None and not extract_output.parent.is_dir():
         console.print(
             "[red]Error:[/red] Extract output folder '{}' does not exist.",
             extract_output.parent,
             soft_wrap=True,
+        )
+        sys.exit(1)
+    if extract_output is not None and extract_output.is_dir():
+        console.print(
+            "[red]Error:[/red] Extract output '{}' is a directory.", extract_output, soft_wrap=True
         )
         sys.exit(1)
     # Replacing the Markdown with the result would destroy the document that extract must find.
@@ -320,7 +330,7 @@ def build(
             advance()
 
         for warning in summary.warnings:
-            console.print("[yellow]Warning:[/yellow] {}", warning)
+            console.print("[yellow]Warning:[/yellow] {}", warning, soft_wrap=True)
         for reached_limit in summary.reached_limits:
             console.print("[yellow]Reached limit:[/yellow] {}", reached_limit)
         console.print(
@@ -336,16 +346,20 @@ def build(
                 soft_wrap=True,
             )
         console.print(
-            "[bold white on green]Success![/bold white on green] Markdown created at {}", output
+            "[bold white on green]Success![/bold white on green] Markdown created at {}",
+            output,
+            soft_wrap=True,
         )
         document = summary.document
     else:
         input_dir = Path(input_source)
         if not input_dir.exists():
-            console.print("[red]Error:[/red] Input '{}' does not exist.", input_dir)
+            console.print("[red]Error:[/red] Input '{}' does not exist.", input_dir, soft_wrap=True)
             sys.exit(1)
 
-        console.print("[bold green]Scanning[/bold green] {} for HTML files...", input_dir)
+        console.print(
+            "[bold green]Scanning[/bold green] {} for HTML files...", input_dir, soft_wrap=True
+        )
         html_files = find_html_files(input_dir)
         if not html_files:
             console.print("[yellow]No HTML files found.[/yellow]")
@@ -361,7 +375,10 @@ def build(
                 advance()
 
         console.print(
-            "[bold green]Merging[/bold green] {} files into {}...", len(markdown_contents), output
+            "[bold green]Merging[/bold green] {} files into {}...",
+            len(markdown_contents),
+            output,
+            soft_wrap=True,
         )
         try:
             document = merge_markdowns(markdown_contents, output)
@@ -369,7 +386,9 @@ def build(
             console.print("[red]Error writing output:[/red] {}", error, soft_wrap=True)
             sys.exit(1)
         console.print(
-            "[bold white on green]Success![/bold white on green] Markdown created at {}", output
+            "[bold white on green]Success![/bold white on green] Markdown created at {}",
+            output,
+            soft_wrap=True,
         )
 
     if extract is None:
