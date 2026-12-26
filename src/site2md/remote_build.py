@@ -14,6 +14,7 @@ from urllib.parse import urljoin, urlsplit
 import soupsieve
 from bs4 import BeautifulSoup, Tag
 
+from site2md._output import stage_output
 from site2md._types import RemoteBuildStage, RemoteMode, TraversalControl
 from site2md.converter import convert_remote_page_to_markdown
 from site2md.downloader import (
@@ -559,31 +560,6 @@ def _source_section_bytes(markdown: str) -> bytes:
     return f"{markdown}\n\n---\n\n".replace("\n", os.linesep).encode("utf-8")
 
 
-def _stage_destination(document: bytes, destination: Path) -> Path:
-    """Write a complete destination-side temporary file without replacing output."""
-    temporary_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=destination.parent,
-            prefix=f".{destination.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary_file:
-            temporary_path = Path(temporary_file.name)
-            temporary_file.write(document)
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        return temporary_path
-    except Exception:
-        if temporary_path is not None:
-            try:
-                temporary_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-        raise
-
-
 def _write_debugging_index(
     workspace: Path,
     pages: list[dict[str, object]],
@@ -659,7 +635,6 @@ def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
     limits = _validate_request(request)
     max_total_bytes = limits.max_total_bytes if request.mode in {"follow", "site"} else None
     workspace = Path(tempfile.mkdtemp(prefix="site2md_remote_"))
-    staged_destination: Path | None = None
     entry_path = workspace / "page.html"
     index_pages: list[dict[str, object]] = [
         {
@@ -753,22 +728,16 @@ def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
         (workspace / "document.md").write_bytes(document)
 
         try:
-            staged_destination = _stage_destination(document, request.destination)
+            with stage_output(request.destination, document) as staged_destination:
+                if not request.keep_temp:
+                    try:
+                        shutil.rmtree(workspace)
+                    except OSError as error:
+                        message = f"Could not remove temporary workspace: {error}"
+                        raise RemoteBuildError(message, stage="cleanup") from error
+                os.replace(staged_destination, request.destination)
         except OSError as error:
             raise RemoteBuildError(str(error), stage="destination") from error
-
-        if not request.keep_temp:
-            try:
-                shutil.rmtree(workspace)
-            except OSError as error:
-                message = f"Could not remove temporary workspace: {error}"
-                raise RemoteBuildError(message, stage="cleanup") from error
-
-        try:
-            os.replace(staged_destination, request.destination)
-        except OSError as error:
-            raise RemoteBuildError(str(error), stage="destination") from error
-        staged_destination = None
 
         return RemoteBuildSummary(
             fetched=fetched,
@@ -798,9 +767,3 @@ def build_remote(request: RemoteBuildRequest) -> RemoteBuildSummary:
         if failure is error:
             raise
         raise failure from error
-    finally:
-        if staged_destination is not None:
-            try:
-                staged_destination.unlink(missing_ok=True)
-            except OSError:
-                pass

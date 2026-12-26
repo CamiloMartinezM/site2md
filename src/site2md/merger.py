@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from pathlib import Path
 
+from site2md._output import write_atomic
 
-def merge_markdowns(markdown_contents: list[str], output_path: Path) -> bytes:
+
+def merge_markdowns(markdown_contents: Sequence[str], output_path: Path) -> bytes:
     """Concatenates a list of Markdown strings into a single file.
 
     Args:
@@ -19,8 +22,7 @@ def merge_markdowns(markdown_contents: list[str], output_path: Path) -> bytes:
     Raises:
         OSError: If the output file cannot be written.
     """
-    # A horizontal rule after each page is the page break. The line endings are the ones a text-mode write stores.
     merged = "".join(f"{content}\n\n---\n\n" for content in markdown_contents)
     document = merged.replace("\n", os.linesep).encode("utf-8")
-    output_path.write_bytes(document)
+    write_atomic(output_path, document)
     return document

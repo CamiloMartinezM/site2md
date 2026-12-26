@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import NoReturn
 
+from site2md._output import write_atomic
 from site2md.extraction import ExtractionError
 from site2md.extraction import extract as extract_markdown
 
@@ -77,31 +78,6 @@ def _write_standard_output(contents: bytes) -> None:
         remaining = remaining[written:]
 
 
-def _write_atomic(destination: Path, contents: bytes) -> None:
-    """Replace a destination only after writing and flushing complete contents."""
-    temporary_path: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=destination.parent,
-            prefix=f".{destination.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as temporary_file:
-            temporary_path = Path(temporary_file.name)
-            temporary_file.write(contents)
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        os.replace(temporary_path, destination)
-        temporary_path = None
-    finally:
-        if temporary_path is not None:
-            try:
-                temporary_path.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-
 def read_markdown_input(markdown_path: Path | None) -> bytes:
     """Read the Markdown input from a file, or from standard input when the path is None."""
     try:
@@ -152,7 +128,7 @@ def write_extraction(
         if output is None:
             _write_standard_output(serialized)
         else:
-            _write_atomic(output, serialized)
+            write_atomic(output, serialized)
     except OSError as error:
         _fail(f"could not write extraction result: {error}")
     return [

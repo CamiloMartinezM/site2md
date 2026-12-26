@@ -215,6 +215,23 @@ class Site2mdCliTests(InstalledCliTestCase):
                 "\n\n<!-- Source: e_cleaned_first.html -->\n\nVisible\n\n---\n\n",
             )
 
+    def test_local_build_replaces_only_the_named_hard_link(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            pages = root / "pages"
+            pages.mkdir()
+            (pages / "index.html").write_text("<p>Updated article</p>", encoding="utf-8")
+            output = root / "result.md"
+            output.write_bytes(b"previous")
+            previous = root / "previous.md"
+            previous.hardlink_to(output)
+
+            result = self.run_site2md("build", pages, "--output", output)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Updated article", output.read_text(encoding="utf-8"))
+            self.assertEqual(previous.read_bytes(), b"previous")
+
     def test_local_build_keeps_the_markdown_of_pages_that_parse_differently_twice(self) -> None:
         # The Markdown that 0.5.0 gave for each page, when it parsed every page a second time.
         pages = {
