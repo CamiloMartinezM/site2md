@@ -17,7 +17,7 @@ from benchmarks.runner import build_reference, run_tool
 
 
 def _render() -> None:
-    """Rebuild BENCHMARKS.md, the README sections and the charts from saved results."""
+    """Rebuild BENCHMARKS.md and its charts from saved results."""
     updated = False
     for path, contents in render_files().items():
         if path.is_file() and path.read_text(encoding="utf-8") == contents:
@@ -26,7 +26,7 @@ def _render() -> None:
         print(f"Updated {path.relative_to(REPOSITORY_ROOT)}.")
         updated = True
     if not updated:
-        print("BENCHMARKS.md, the README and the charts are up to date.")
+        print("BENCHMARKS.md and its charts are up to date.")
 
 
 def _run(tool_id: str) -> None:
@@ -89,7 +89,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     commands.add_parser(
         "render",
-        help="rebuild BENCHMARKS.md, the README's benchmark parts and the charts from the results",
+        help="rebuild BENCHMARKS.md and its charts from saved results",
     )
     arguments = parser.parse_args(argv)
     try:

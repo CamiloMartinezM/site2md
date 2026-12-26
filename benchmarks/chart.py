@@ -10,7 +10,7 @@ from benchmarks._types import ChartTheme, ToolResult
 from benchmarks.catalog import Tool
 from benchmarks.report import measured_tools, size_text
 
-# The README highlights the executable and shows the Python package only in the tables (#72).
+# The chart highlights the executable. The table also includes the Python package (#72).
 SUBJECT = "site2md-executable"
 # Blue and orange stay distinguishable and meet 3:1 contrast on both GitHub backgrounds.
 _SIZE_COLOURS: Mapping[ChartTheme, str] = {"light": "#2A78D6", "dark": "#3987E5"}
@@ -64,7 +64,7 @@ def _rows(tools: Sequence[Tool], results: Mapping[str, ToolResult]) -> list[_Row
 
 
 def _time_text(seconds: float) -> str:
-    """Format mean runtime to match the README table.
+    """Format mean runtime to match the results table.
 
     Returns:
         str: Milliseconds for times below one second, otherwise seconds.

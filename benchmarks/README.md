@@ -4,7 +4,7 @@ The harness behind [BENCHMARKS.md](../BENCHMARKS.md). It uses only the standard 
 
 ```
 python -m benchmarks run <tool>   # measure one tool, write results/<tool>.json, then render
-python -m benchmarks render       # rebuild BENCHMARKS.md, the README's chart and table and docs/benchmark-*.svg
+python -m benchmarks render       # rebuild BENCHMARKS.md and docs/benchmark-*.svg
 python -m benchmarks reference    # download the page afresh, pin it, rebuild expected/countries.json
 ```
 
@@ -18,11 +18,11 @@ python -m benchmarks reference    # download the page afresh, pin it, rebuild ex
 | `expected/countries.json` | The reference records |
 | `expected/page.json` | The page copy's URL, download date and SHA-256 |
 | `.cache/` | Git-ignored. The page copy, the environments, uv's cache, temporary files and work folders |
-| `*.py` | The harness. `catalog` loads tools and counts lines, `runner` runs a tool, `report` renders BENCHMARKS.md, `chart` draws the SVGs, `readme` renders the README's two blocks, `render` renders every file at once |
+| `*.py` | The harness. `catalog` loads tools and counts lines, `runner` runs a tool, `report` renders BENCHMARKS.md, `chart` draws the SVGs, `render` renders every file at once |
 
-Four files are rendered from all the results: BENCHMARKS.md's generated part, the README's chart block and benchmark table (each between `<!-- benchmarks:... -->` markers), and the charts `docs/benchmark-light.svg` and `docs/benchmark-dark.svg`. Rerun `python -m benchmarks render` to resolve a merge conflict in any of them. A tool added later gets its row and its bars without any change to the renderers.
+`python -m benchmarks render` updates the results in [BENCHMARKS.md](../BENCHMARKS.md) and the two charts, `docs/benchmark-light.svg` and `docs/benchmark-dark.svg`. Rerun it after merging results. Each tool with saved measurements gets a row in the report.
 
-The chart gives each tool two bars, its install size and the mean time of the page task, each scaled to its own largest value. A tool whose output doesn't match the reference has no bars, and neither does a tool whose `tool.json` sets `"in_chart": false`, which stays in the tables. site2md's package is left out that way, so that the chart's site2md row is `site2md-executable`, the one the chart sets in bold.
+The chart compares installation size and mean runtime for the page task. It includes a tool when the output matches the reference and the tool has `in_chart` enabled. The site2md executable is shown in bold. The table also includes the Python package.
 
 ## What a run does
 
@@ -58,7 +58,7 @@ Create `tools/<id>/tool.json` and the files it names, then run `python -m benchm
 | `path` | Optional folders of `{environment}` to put on PATH, besides the Python environment's own scripts folder |
 | `env` | Optional environment variables for the solution, not for `install` or `setup`. Values accept the same placeholders |
 | `in_chart` | Optional, `true` by default. `false` keeps the tool in the tables and leaves it out of the chart |
-| `footnotes` | Optional notes: `{"column": "time" \| "lines" \| "size" \| "crawl" \| "gap", "text": "..."}`. The report numbers them and puts them under the table. `crawl` explains the crawl output check, and also appears in the README's table on the crawl line count. `gap` explains the shortest gap |
+| `footnotes` | Optional notes: `{"column": "time" \| "lines" \| "size" \| "crawl" \| "gap", "text": "..."}`. The report numbers them and puts them under the table. `crawl` explains the crawl output check. `gap` explains the shortest gap |
 | `page.steps` | The solution, in order. See below |
 | `page.files` | Other files that the solution needs and that count toward its lines, such as an Extractor. A path may reach into another tool's folder: `site2md-executable` names the Extractor files of `site2md` that way, so that the two entries count and install the same ones |
 | `page.output_file` | Optional. Where the last step writes the records. By default its standard output is saved as `output.json` |
@@ -107,4 +107,4 @@ The size of the environment's site-packages, without bytecode caches, plus anyth
 
 ## Tests
 
-`tests/test_benchmark_*.py` run in CI without any benchmarked tool: the line counter, the output comparisons, the hyperfine summary, the report, the chart and the README blocks, the fixture server, and the crawl site and request-log readers. Two of them check the committed files: no results file names a path or a machine, and every generated file matches what `render` produces.
+CI runs `tests/test_benchmark_*.py` without installing the benchmarked tools. These tests cover line counts, output comparisons, timing, the report and charts, and the local fixture server. They also check that the committed results omit machine-specific paths and that the generated files match `render`.

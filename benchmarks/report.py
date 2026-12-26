@@ -1,4 +1,4 @@
-"""Render the benchmark report and share table formatting with the README."""
+"""Render the benchmark report from saved measurements."""
 
 from __future__ import annotations
 
@@ -241,13 +241,12 @@ def render_generated(
     )
 
 
-def splice_generated(document: str, generated: str, *, block: str = "generated") -> str:
-    """Replace only the text inside a named benchmark block.
+def splice_generated(document: str, generated: str) -> str:
+    """Replace only the text inside the generated results block.
 
     Args:
         document: Document containing the benchmark markers.
         generated: Replacement contents for the block.
-        block: Name used in the opening and closing markers.
 
     Returns:
         str: The updated document with both markers preserved.
@@ -255,8 +254,8 @@ def splice_generated(document: str, generated: str, *, block: str = "generated")
     Raises:
         ValueError: If a marker is missing or the end precedes the start.
     """
-    start_marker = f"<!-- benchmarks:{block}:start -->"
-    end_marker = f"<!-- benchmarks:{block}:end -->"
+    start_marker = "<!-- benchmarks:generated:start -->"
+    end_marker = "<!-- benchmarks:generated:end -->"
     start = document.find(start_marker)
     end = document.find(end_marker)
     if start == -1 or end < start:
