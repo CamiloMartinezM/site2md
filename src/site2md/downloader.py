@@ -322,7 +322,8 @@ def _fetch_page(
         error.bytes_received = max(error.bytes_received, accounting.bytes_received)
         raise
     except urllib.error.HTTPError as error:
-        accounting.read(error, error.headers)
+        with error:
+            accounting.read(error, error.headers)
         raise RemoteFetchError(
             f"Final response returned HTTP {error.code}.",
             bytes_received=accounting.bytes_received,
@@ -441,12 +442,13 @@ def fetch_robots_policy(
             return None, ("Robots policy exceeded the 512 KiB limit; child traversal stopped.")
         return None, f"Robots policy was unavailable ({error}); child traversal stopped."
     except urllib.error.HTTPError as error:
-        if 400 <= error.code < 500:
-            body = b""
-        else:
-            return None, (
-                f"Robots policy was unavailable (HTTP {error.code}); child traversal stopped."
-            )
+        with error:
+            if 400 <= error.code < 500:
+                body = b""
+            else:
+                return None, (
+                    f"Robots policy was unavailable (HTTP {error.code}); child traversal stopped."
+                )
     except Exception as error:
         return None, (f"Robots policy was unavailable ({error}); child traversal stopped.")
 
