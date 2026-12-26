@@ -107,7 +107,7 @@ class BrowserTestCase(InstalledCliTestCase):
         without_suffix = [
             user_agent
             for user_agent in server.user_agents
-            if not (user_agent or "").endswith(" site2md/0.7.0")
+            if not (user_agent or "").endswith(" site2md/0.8.0")
         ]
         self.assertEqual(without_suffix, [])
 

@@ -45,7 +45,7 @@ class HtmlExtractionTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(server.requests, ["/browse"])
-            self.assertEqual(server.user_agents, ["site2md/0.7.0"])
+            self.assertEqual(server.user_agents, ["site2md/0.8.0"])
 
     def test_links_keep_unusable_and_repeated_destinations_within_one_section(self) -> None:
         """Keep each original element even when two resolve to the same URL."""
